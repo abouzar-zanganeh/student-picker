@@ -4,7 +4,7 @@
   "description": "A modern, client-side tool for teachers to manage classroom activities.",
   "type": "module",
   "scripts": {
-    "dev": "node generate-cert.js && vite",
+    "dev": "vite --host 0.0.0.0 --port 3000",
     "build": "vite build",
     "release:patch": "npm version patch && vite build",
     "release:minor": "npm version minor && vite build",

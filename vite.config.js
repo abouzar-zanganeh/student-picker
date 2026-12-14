@@ -3,8 +3,13 @@ import { VitePWA } from 'vite-plugin-pwa';
 import { readFileSync } from 'fs';
 import { execSync } from 'child_process';
 
-// Calculate the commit count
-const commitCount = execSync('git rev-list --count HEAD').toString().trim();
+// Calculate the commit count safely when .git is unavailable
+let commitCount = '';
+try {
+    commitCount = execSync('git rev-list --count HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim();
+} catch {
+    commitCount = '';
+}
 
 // Read package.json for the version
 const packageJson = JSON.parse(readFileSync('./package.json', 'utf8'));
@@ -18,11 +23,8 @@ export default defineConfig({
         '__APP_BUILD_COUNT__': JSON.stringify(commitCount)
     },
     server: {
-        https: {
-            key: './localhost-key.pem',
-            cert: './localhost.pem'
-        },
-        host: true
+        host: '0.0.0.0',
+        port: 3000
     },
     plugins: [
         VitePWA({
