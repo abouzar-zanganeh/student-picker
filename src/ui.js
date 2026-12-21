@@ -4065,33 +4065,70 @@ function createSessionActionButtons(session, displaySessionNumber) {
 
         endSessionBtn.addEventListener('click', (event) => {
             event.stopPropagation();
-            showCustomConfirm(
-                `جلسه شماره ${displaySessionNumber} خاتمه پیدا خواهد کرد!`,
-                () => {
-                    currentClassroom.endSpecificSession(session.sessionNumber);
-                    saveData();
 
-                    logManager.addLog(currentClassroom.info.name,
-                        `جلسه ${displaySessionNumber} خاتمه یافت.`, { type: 'VIEW_SESSIONS' });
+            const performEndSession = () => {
+                currentClassroom.endSpecificSession(session.sessionNumber);
+                saveData();
 
-                    renderSessions();
+                logManager.addLog(currentClassroom.info.name,
+                    `جلسه ${displaySessionNumber} خاتمه یافت.`, { type: 'VIEW_SESSIONS' });
 
-                    showCustomConfirm(
-                        "جلسه با موفقیت خاتمه یافت. آیا مایل به ایجاد فایل پشتیبان هستید؟",
-                        () => {
-                            if (state.isDemoMode) {
-                                showBottomUpNotification("⚠️ پشتیبان‌گیری در حالت نمایش (Demo) غیرفعال است.");
-                                return;
-                            }
-                            initiateBackupProcess();
-                            showBottomUpNotification("✅فایل پشتیبان با موفقیت ایجاد شد.");
-                        },
-                        {
-                            confirmText: 'بله',
-                            cancelText: 'خیر',
-                            confirmClass: 'btn-success'
+                renderSessions();
+
+                showCustomConfirm(
+                    "جلسه با موفقیت خاتمه یافت. آیا مایل به ایجاد فایل پشتیبان هستید؟",
+                    () => {
+                        if (state.isDemoMode) {
+                            showBottomUpNotification("⚠️ پشتیبان‌گیری در حالت نمایش (Demo) غیرفعال است.");
+                            return;
                         }
-                    );
+                        initiateBackupProcess();
+                        showBottomUpNotification("✅فایل پشتیبان با موفقیت ایجاد شد.");
+                    },
+                    {
+                        confirmText: 'بله',
+                        cancelText: 'خیر',
+                        confirmClass: 'btn-success'
+                    }
+                );
+            };
+
+            const unmarkedStudents = getActiveItems(currentClassroom.students).filter(student => {
+                const record = session.studentRecords?.[student.identity.studentId];
+                return !record || !record.attendance || record.attendance === 'unknown';
+            });
+
+            if (unmarkedStudents.length === 0) {
+                showCustomConfirm(
+                    `جلسه شماره ${displaySessionNumber} خاتمه پیدا خواهد کرد!`,
+                    performEndSession
+                );
+                return;
+            }
+
+            const escapeHtml = (str) => String(str)
+                .replace(/&/g, '&amp;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;')
+                .replace(/"/g, '&quot;')
+                .replace(/'/g, '&#39;');
+
+            const countText = unmarkedStudents.length.toLocaleString('fa-IR');
+            const listItemsHtml = unmarkedStudents
+                .map(student => `<li>${escapeHtml(student.identity.name)}</li>`)
+                .join('');
+            const warningMessage =
+                `⚠️ حضور <strong>${countText}</strong> دانش‌آموز در جلسه شماره ${displaySessionNumber} هنوز مشخص نشده است (نامشخص).` +
+                `<div class="unmarked-students-list-box"><ul>${listItemsHtml}</ul></div>` +
+                `آیا مطمئن هستید که می‌خواهید جلسه را خاتمه دهید؟`;
+
+            showCustomConfirm(
+                warningMessage,
+                performEndSession,
+                {
+                    confirmText: 'بله',
+                    cancelText: 'انصراف',
+                    confirmClass: 'btn-warning'
                 }
             );
         });
@@ -4783,12 +4820,18 @@ function renderAbsenteesSummary() {
         nameTag.textContent = `${student.identity.name} (غیبت: ${totalAbsences})`;
 
         nameTag.addEventListener('click', () => {
-            nameTag.classList.add('fading-out');
-            setTimeout(() => {
-                selectedSession.setAttendance(student.identity.studentId, 'present');
-                saveData();
-                renderAttendancePage();
-            }, 200);
+            showCustomConfirm(
+                `آیا وضعیت حضور «${student.identity.name}» به حاضر تغییر کند؟`,
+                () => {
+                    nameTag.classList.add('fading-out');
+                    setTimeout(() => {
+                        selectedSession.setAttendance(student.identity.studentId, 'present');
+                        saveData();
+                        renderAttendancePage();
+                    }, 200);
+                },
+                { confirmText: 'تأیید', cancelText: 'انصراف', confirmClass: 'btn-success' }
+            );
         });
         summaryList.appendChild(nameTag);
     });
@@ -4801,13 +4844,13 @@ function renderAbsenteesSummary() {
     if (existingHeader) existingHeader.remove();
     if (existingList) existingList.remove();
 
-    // --- Homework "None" Section ---
-    const homeworkNoneStudents = getActiveItems(currentClassroom.students).filter(student => {
+    // --- Homework "None" & "Incomplete" Section ---
+    const homeworkIssueStudents = getActiveItems(currentClassroom.students).filter(student => {
         const record = selectedSession.studentRecords[student.identity.studentId];
-        return record && record.homework && record.homework.status === 'none';
+        return record && record.homework && (record.homework.status === 'none' || record.homework.status === 'incomplete');
     });
 
-    if (homeworkNoneStudents.length > 0) {
+    if (homeworkIssueStudents.length > 0) {
         // Add separator line
         const separator = document.createElement('hr');
         separator.className = 'homework-section-separator';
@@ -4823,22 +4866,35 @@ function renderAbsenteesSummary() {
         const homeworkList = document.createElement('div');
         homeworkList.className = 'summary-list homework-section-list';
 
-        homeworkNoneStudents.forEach(student => {
+        homeworkIssueStudents.forEach(student => {
+            const status = selectedSession.studentRecords[student.identity.studentId].homework.status;
             const nameTag = document.createElement('span');
-            nameTag.className = 'summary-name';
-            const totalNoneCount = countHomeworkStatus(student, currentClassroom, 'none');
-            nameTag.textContent = `${student.identity.name} (نقص تکلیف در ${totalNoneCount} جلسه)`;
+            nameTag.className = `summary-name ${status === 'none' ? 'summary-name-none' : 'summary-name-incomplete'}`;
+
+            if (status === 'none') {
+                const totalNoneCount = countHomeworkStatus(student, currentClassroom, 'none');
+                nameTag.textContent = `${student.identity.name} (بدون تکلیف در ${totalNoneCount} جلسه)`;
+            } else {
+                const totalIncompleteCount = countHomeworkStatus(student, currentClassroom, 'incomplete');
+                nameTag.textContent = `${student.identity.name} (تکلیف ناقص در ${totalIncompleteCount} جلسه)`;
+            }
 
             nameTag.addEventListener('click', () => {
-                nameTag.classList.add('fading-out');
-                setTimeout(() => {
-                    const record = selectedSession.studentRecords[student.identity.studentId];
-                    if (record && record.homework) {
-                        record.homework.status = 'complete';
-                        saveData();
-                        renderAttendancePage();
-                    }
-                }, 200);
+                showCustomConfirm(
+                    `آیا وضعیت تکلیف «${student.identity.name}» به کامل تغییر کند؟`,
+                    () => {
+                        nameTag.classList.add('fading-out');
+                        setTimeout(() => {
+                            const record = selectedSession.studentRecords[student.identity.studentId];
+                            if (record && record.homework) {
+                                record.homework.status = 'complete';
+                                saveData();
+                                renderAttendancePage();
+                            }
+                        }, 200);
+                    },
+                    { confirmText: 'تأیید', cancelText: 'انصراف', confirmClass: 'btn-success' }
+                );
             });
             homeworkList.appendChild(nameTag);
         });

@@ -2390,6 +2390,37 @@ textarea,
     transform: scale(0.9);
 }
 
+.summary-name.summary-name-none {
+    border-right: 3px solid var(--color-strong-warning);
+}
+
+.summary-name.summary-name-incomplete {
+    border-right: 3px solid var(--color-warning);
+}
+
+.unmarked-students-list-box {
+    max-height: 180px;
+    overflow-y: auto;
+    margin: 12px 0;
+    padding: 8px 12px;
+    text-align: right;
+    border-radius: var(--border-radius-main);
+    border: 1px solid var(--color-warning);
+    background-color: rgba(255, 193, 7, 0.1);
+}
+
+.unmarked-students-list-box ul {
+    margin: 0;
+    padding-right: 18px;
+    list-style: disc;
+}
+
+.unmarked-students-list-box li {
+    margin: 3px 0;
+    font-size: 14px;
+    line-height: 1.5;
+}
+
 /* Currently only for the stats table in student page */
 .student-name-link {
     cursor: pointer;

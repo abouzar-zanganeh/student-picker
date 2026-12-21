@@ -251,6 +251,12 @@ body.dark-mode .absence-session-chip.none-homework {
     background-color: rgba(239, 83, 80, 0.18);
 }
 
+body.dark-mode .unmarked-students-list-box {
+    background-color: rgba(255, 183, 77, 0.12);
+    border-color: var(--color-warning);
+    color: #f0f0f0;
+}
+
 /*  input placeholders in dark mode - make them more visible */
 body.dark-mode input::placeholder,
 body.dark-mode textarea::placeholder {
