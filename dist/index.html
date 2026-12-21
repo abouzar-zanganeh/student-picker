@@ -30,8 +30,8 @@
     <meta name="apple-mobile-web-app-title" content="دستیار معلم">
     <link rel="icon" href="favicon.ico" type="image/x-icon">
     <link rel="icon" href="images/icon-192.png" type="image/png">
-  <script type="module" crossorigin src="/assets/index-DX6RgZHU.js"></script>
-  <link rel="stylesheet" crossorigin href="/assets/index-CM97t1Zx.css">
+  <script type="module" crossorigin src="/assets/index-DcBdxdCF.js"></script>
+  <link rel="stylesheet" crossorigin href="/assets/index-C09fAo13.css">
 <link rel="manifest" href="/manifest.webmanifest"><script id="vite-plugin-pwa:register-sw" src="/registerSW.js"></script></head>
 
 <body>
@@ -671,6 +671,32 @@
             <div class="modal-actions">
                 <button id="past-attendance-cancel-btn" class="btn-secondary">لغو</button>
                 <button id="past-attendance-confirm-btn" class="btn-success">تایید</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="lateness-modal" class="modal-overlay">
+        <div class="modal-content lateness-modal-content">
+            <h3 id="lateness-modal-title">ثبت تأخیر</h3>
+            <p id="lateness-modal-message"></p>
+            <p id="lateness-modal-ref" class="lateness-modal-ref" hidden></p>
+
+            <div class="lateness-input-group">
+                <label for="lateness-minutes-input">مدت تأخیر (دقیقه):</label>
+                <div class="lateness-input-row">
+                    <input id="lateness-minutes-input" type="text" inputmode="numeric" autocomplete="off"
+                        placeholder="مثلاً ۱۵" />
+                    <span id="lateness-max-hint" class="lateness-max-hint"></span>
+                </div>
+                <div id="lateness-presets" class="lateness-presets"></div>
+                <p id="lateness-error-msg" class="lateness-error-msg" hidden></p>
+            </div>
+
+            <div class="modal-actions lateness-modal-actions">
+                <button id="lateness-cancel-btn" type="button" class="btn-secondary">انصراف</button>
+                <button id="lateness-clear-btn" type="button" class="btn-warning" hidden>حذف تأخیر</button>
+                <button id="lateness-present-only-btn" type="button" class="btn-success" hidden>فقط حاضر (بدون تأخیر)</button>
+                <button id="lateness-confirm-btn" type="button" class="btn-primary">ثبت تأخیر</button>
             </div>
         </div>
     </div>
