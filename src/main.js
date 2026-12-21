@@ -33,7 +33,7 @@ import {
 
 import { Classroom, Student, Category } from './models.js';
 import {
-    normalizeText, normalizeKeyboard, parseStudentName, playSuccessSound,
+    normalizeText, matchesSearchQuery, matchesStudentSearch, parseStudentName, playSuccessSound,
     setupAutoSelectOnFocus, flashElement, scrollToElement,
     setupSwipeNavigation,
     getTotalScoresForCategory
@@ -273,27 +273,24 @@ document.addEventListener('DOMContentLoaded', () => {
     // --- Event Listeners ---
 
     attendanceSearchInput.addEventListener('input', () => {
-        const lowerCaseSearchTerm = attendanceSearchInput.value.toLowerCase().trim();
-        const keyboardNormalizedTerm = normalizeKeyboard(lowerCaseSearchTerm);
+        const searchTerm = attendanceSearchInput.value;
         const studentListItems = ui.attendanceListUl.querySelectorAll('.attendance-list-item');
+        const studentsById = new Map(
+            (currentClassroom?.students || []).map(student => [student.identity.studentId, student])
+        );
 
         studentListItems.forEach(item => {
-            const nameSpan = item.querySelector('.student-name');
-            if (nameSpan) {
-                const studentName = nameSpan.textContent;
-                const normalizedStudentName = normalizeText(studentName.toLowerCase());
+            const student = studentsById.get(item.dataset.studentId);
+            let isMatch = false;
 
-                const matchesOriginal = normalizedStudentName.includes(normalizeText(lowerCaseSearchTerm));
-                const matchesMapped = normalizedStudentName.includes(normalizeText(keyboardNormalizedTerm));
-
-                if (matchesOriginal || matchesMapped) {
-
-                    item.style.display = 'flex';
-                } else {
-
-                    item.style.display = 'none';
-                }
+            if (student) {
+                isMatch = matchesStudentSearch(student, searchTerm);
+            } else {
+                const nameSpan = item.querySelector('.student-name');
+                isMatch = nameSpan ? matchesSearchQuery(nameSpan.textContent, searchTerm) : true;
             }
+
+            item.style.display = isMatch ? 'flex' : 'none';
         });
     });
 
@@ -1151,48 +1148,34 @@ document.addEventListener('DOMContentLoaded', () => {
 
 
     globalStudentSearchInput.addEventListener('input', (e) => {
-
-
         const searchTerm = e.target.value;
-        if (searchTerm.length < 2) {
+        if (searchTerm.trim().length < 2) {
             ui.renderGlobalSearchResults([]);
             return;
         }
 
-        const lowerCaseSearchTerm = searchTerm.toLowerCase();
-        const keyboardNormalizedTerm = normalizeKeyboard(lowerCaseSearchTerm);
-
         const allResults = [];
 
-        // --- NEW: Search for classrooms first ---
+        // Search for classrooms first
         for (const className in state.classrooms) {
             const classroom = state.classrooms[className];
             if (classroom.isDeleted) continue;
 
-            const normalizedClassName = normalizeText(className.toLowerCase());
-            const matchesOriginal = normalizedClassName.includes(normalizeText(lowerCaseSearchTerm));
-            const matchesMapped = normalizedClassName.includes(normalizeText(keyboardNormalizedTerm));
-
-            if (matchesOriginal || matchesMapped) {
+            if (matchesSearchQuery(className, searchTerm)) {
                 allResults.push({ type: 'classroom', classroom: classroom });
             }
         }
-        // --- End of new part ---
 
-        // --- Existing student search (now modified) ---
+        // Search for students across all active classrooms
         for (const className in state.classrooms) {
             const classroom = state.classrooms[className];
             if (classroom.isDeleted) continue;
 
-            const foundStudents = getActiveItems(classroom.students).filter(student => {
-                const normalizedStudentName = normalizeText(student.identity.name.toLowerCase());
-                const matchesOriginal = normalizedStudentName.includes(normalizeText(lowerCaseSearchTerm));
-                const matchesMapped = normalizedStudentName.includes(normalizeText(keyboardNormalizedTerm));
-                return matchesOriginal || matchesMapped;
-            });
+            const foundStudents = getActiveItems(classroom.students).filter(student =>
+                matchesStudentSearch(student, searchTerm)
+            );
 
             foundStudents.forEach(student => {
-                // Add the 'type' property to the result
                 allResults.push({ type: 'student', student, classroom });
             });
         }
@@ -1206,42 +1189,22 @@ document.addEventListener('DOMContentLoaded', () => {
         ui.switchDashboardTab('selector');
     });
 
-    studentSearchInput.addEventListener('input', (e) => {
-
-
-        const searchTerm = e.target.value;
-
-        if (!searchTerm) {
-            ui.renderSearchResults([]); // Pass an empty array to clear results
-            return;
+    const filterCurrentClassStudents = (searchTerm) => {
+        if (!searchTerm.trim() || !currentClassroom) {
+            return [];
         }
+        return getActiveItems(currentClassroom.students).filter(student =>
+            matchesStudentSearch(student, searchTerm)
+        );
+    };
 
-        const lowerCaseSearchTerm = searchTerm.toLowerCase();
-        const keyboardNormalizedTerm = normalizeKeyboard(lowerCaseSearchTerm);
-        const allStudents = getActiveItems(currentClassroom.students);
-
-        const foundStudents = allStudents.filter(student => {
-            const normalizedStudentName = normalizeText(student.identity.name.toLowerCase());
-
-            // Check if student name includes the term as typed
-            const matchesOriginal = normalizedStudentName.includes(normalizeText(lowerCaseSearchTerm));
-
-            // Check if student name includes the keyboard-mapped term
-            const matchesMapped = normalizedStudentName.includes(normalizeText(keyboardNormalizedTerm));
-
-            return matchesOriginal || matchesMapped;
-        });
-
-        ui.renderSearchResults(foundStudents);
+    studentSearchInput.addEventListener('input', (e) => {
+        ui.renderSearchResults(filterCurrentClassStudents(e.target.value));
     });
 
     studentSearchInput.addEventListener('focus', () => {
-
-
-        if (studentSearchInput.value) {
-
-
-            ui.renderSearchResults(studentSearchInput.value);
+        if (studentSearchInput.value.trim()) {
+            ui.renderSearchResults(filterCurrentClassStudents(studentSearchInput.value));
         }
     });
 
