@@ -3064,36 +3064,102 @@ textarea,
 
 .class-stats-summary {
     display: flex;
+    flex-direction: column;
     justify-content: center;
     align-items: center;
-    gap: 10px;
+    gap: 8px;
     margin-bottom: 20px;
     color: var(--color-text-muted);
     font-size: 14px;
 }
 
+.class-stats-summary .top-stats-row {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 10px;
+    flex-wrap: wrap;
+}
+
+.class-stats-summary .main-stats {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    gap: 10px;
+}
+
+.class-stats-summary .stats-details-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    padding: 2px 8px;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--color-text-muted);
+    background-color: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: 6px;
+    cursor: pointer;
+    line-height: 1.5;
+    transition: color 0.15s ease, border-color 0.15s ease;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.class-stats-summary .stats-details-toggle:hover,
+.class-stats-summary .stats-details-toggle.open {
+    color: var(--color-primary);
+    border-color: var(--color-primary);
+}
+
+.class-stats-summary .stats-details-caret {
+    display: inline-block;
+    font-size: 10px;
+    line-height: 1;
+    transition: transform 0.2s ease;
+}
+
+.class-stats-summary .stats-details-toggle.open .stats-details-caret {
+    transform: rotate(180deg);
+}
+
+.class-stats-summary .stats-details-panel {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    padding: 8px 14px;
+    background-color: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: 8px;
+    font-size: 13px;
+    text-align: center;
+}
+
+.class-stats-summary .stats-details-panel[hidden] {
+    display: none;
+}
+
+.class-stats-summary .backup-stat,
+.class-stats-summary .restored-file-stat,
+.class-stats-summary .last-session-stat {
+    display: flex;
+    justify-content: center;
+    text-align: center;
+}
+
+.class-stats-summary .restored-file-stat {
+    overflow-wrap: anywhere;
+}
+
 @media screen and (max-width: 400px) {
-    .class-stats-summary {
-        flex-direction: column;
-        /* This stacks the .stats-row divs */
-        gap: 5px;
-        align-items: center;
-        /* This centers the .stats-row divs */
+    .class-stats-summary .top-stats-row {
+        gap: 8px;
     }
 
-    /* This rule styles the first row (classes/students) */
-    .class-stats-summary .main-stats {
-        display: flex;
-        justify-content: center;
-        align-items: center;
-        gap: 10px;
-        /* Re-adds the horizontal gap for this line only */
-    }
-
-    /* This rule just ensures the backup date is also centered */
-    .class-stats-summary .backup-stat {
-        display: flex;
-        justify-content: center;
+    .class-stats-summary .stats-details-panel {
+        width: 100%;
+        box-sizing: border-box;
     }
 }
 

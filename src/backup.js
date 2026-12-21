@@ -22,6 +22,21 @@ import * as ui from "./ui";
 import * as notifyingMessaging from './notifyingMessaging';
 import { syncDarkModeUI } from './main.js';
 
+const DEVICE_LOCAL_SETTING_KEYS = [
+    'lastBackupTimestamp',
+    'lastRestoreTimestamp',
+    'lastRestoredFileName'
+];
+
+function stripDeviceLocalSettings(settings) {
+    if (!settings || typeof settings !== 'object') return settings;
+    const portableSettings = { ...settings };
+    DEVICE_LOCAL_SETTING_KEYS.forEach(key => {
+        delete portableSettings[key];
+    });
+    return portableSettings;
+}
+
 export async function prepareBackupData(classNames = []) {
     const dataToBackup = {};
 
@@ -50,7 +65,7 @@ export async function prepareBackupData(classNames = []) {
         data: {
             classrooms: dataToBackup,
             trashBin,
-            userSettings
+            userSettings: stripDeviceLocalSettings(userSettings)
         }
     };
 
@@ -136,7 +151,7 @@ export function blobToBase64(blob) {
 
 }
 
-export function processRestore(plainData, isCleanRestore) {
+export function processRestore(plainData, isCleanRestore, restoredFileName = null) {
     if (isCleanRestore) {
         // --- MODE B: Clean Restore ---
         // 1. Wipe everything and replace with backup data
@@ -202,16 +217,20 @@ export function processRestore(plainData, isCleanRestore) {
         rehydrateData(classrooms);
     }
 
-    // Restore User Settings if they exist in the backup
+    // Restore User Settings if they exist in the backup (preserving device-local backup/restore history)
     if (plainData.data.userSettings) {
-        setUserSettings(plainData.data.userSettings);
+        setUserSettings(stripDeviceLocalSettings(plainData.data.userSettings));
     }
 
     // Sync dark mode UI after settings are restored
     syncDarkModeUI();
 
     // --- Final Steps ---
-    setUserSettings({ lastRestoreTimestamp: new Date().toISOString() });
+    const restoreSettingsUpdate = { lastRestoreTimestamp: new Date().toISOString() };
+    if (restoredFileName) {
+        restoreSettingsUpdate.lastRestoredFileName = restoredFileName;
+    }
+    setUserSettings(restoreSettingsUpdate);
     saveData();
 }
 export async function initiateBackupProcess(classNamesToBackup = []) {
@@ -331,7 +350,7 @@ export function restoreButtonMainFunction(restoreFileInput) {
                 // Check if it's the NEW metadata format (but uncompressed)
                 if (plainData.metadata && plainData.data) {
                     // This will handle v2.0 backups that were not Base64
-                    ui.showRestoreConfirmModal(plainData);
+                    ui.showRestoreConfirmModal(plainData, file.name);
                 } else {
                     // This handles v1.0 backups (the raw classrooms object)
                     const classroomsDataToRestore = plainData.classrooms || plainData;
@@ -342,7 +361,10 @@ export function restoreButtonMainFunction(restoreFileInput) {
                         () => {
                             state.rehydrateData(classroomsDataToRestore);
                             state.setTrashBin(trashDataToRestore);
-                            state.setUserSettings({ lastRestoreTimestamp: new Date().toISOString() });
+                            state.setUserSettings({
+                                lastRestoreTimestamp: new Date().toISOString(),
+                                lastRestoredFileName: file.name
+                            });
                             saveData();
                             ui.renderClassList();
                             ui.showPage('class-management-page');
@@ -377,7 +399,7 @@ export function restoreButtonMainFunction(restoreFileInput) {
                     // 5. Check if it's our new "2.0-b64" format
                     if (plainData.metadata && plainData.metadata.version === "2.0-b64") {
                         // Success! Show the restore modal
-                        ui.showRestoreConfirmModal(plainData);
+                        ui.showRestoreConfirmModal(plainData, file.name);
                     } else {
                         throw new Error("فایل پشتیبان معتبر نیست (نسخه نامشخص).");
                     }

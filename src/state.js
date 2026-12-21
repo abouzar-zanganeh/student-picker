@@ -84,6 +84,7 @@ export let userSettings = {
 
     isDeveloperMode: false,
     lastRestoreTimestamp: null,
+    lastRestoredFileName: null,
     lastBackupTimestamp: null,
     adminContacts: [],
 

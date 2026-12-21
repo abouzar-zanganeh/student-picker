@@ -309,7 +309,7 @@ export function handleUndo() {
     }
 }
 
-export function showRestoreConfirmModal(plainData) {
+export function showRestoreConfirmModal(plainData, restoredFileName = null) {
     // --- Get references to the new modal's elements ---
     const modal = document.getElementById('restore-confirm-modal');
     const messageEl = document.getElementById('restore-modal-message');
@@ -377,7 +377,7 @@ export function showRestoreConfirmModal(plainData) {
 
 
         const isCleanRestore = appendCheckbox.checked;
-        processRestore(plainData, isCleanRestore); // Pass the new flag
+        processRestore(plainData, isCleanRestore, restoredFileName); // Pass the new flag
 
         // Clean up and provide feedback
         confirmBtn.onclick = null; // Clean listener
@@ -3764,14 +3764,112 @@ export function renderClassManagementStats() {
         `;
     }
 
+    let latestSessionEntry = null;
+    activeClasses.forEach(classroom => {
+        getActiveItems(classroom.sessions).forEach(session => {
+            const rawDate = session.createdAt || session.startTime;
+            const createdTimestamp = rawDate ? new Date(rawDate).getTime() : NaN;
+            if (Number.isNaN(createdTimestamp)) return;
+
+            if (!latestSessionEntry || createdTimestamp > latestSessionEntry.createdTimestamp) {
+                latestSessionEntry = { classroom, session, createdTimestamp };
+            }
+        });
+    });
+
+    let lastSessionHtml = '';
+    if (latestSessionEntry) {
+        const { classroom, session, createdTimestamp } = latestSessionEntry;
+        const safeClassName = escapeHtmlForModal(classroom.info?.name || '');
+        const sessionDate = new Date(createdTimestamp).toLocaleDateString('fa-IR', {
+            year: 'numeric',
+            month: '2-digit',
+            day: '2-digit'
+        });
+
+        let sessionLabel;
+        if (session.isCancelled) {
+            sessionLabel = 'جلسه لغو شده';
+        } else {
+            const displayNumber = getSessionDisplayMap(classroom).get(session.sessionNumber);
+            const numericLabel = displayNumber !== undefined ? displayNumber : session.sessionNumber;
+            sessionLabel = `جلسه ${numericLabel.toLocaleString('fa-IR')}`;
+        }
+
+        lastSessionHtml = `
+            <div class="stats-row last-session-stat">
+                <span>آخرین جلسه ایجاد شده: <strong>کلاس <bdi>${safeClassName}</bdi> ${sessionLabel}</strong> تاریخ: <strong>${sessionDate}</strong></span>
+            </div>
+        `;
+    }
+
+    let lastRestoredFileHtml = '';
+    if (state.userSettings.lastRestoredFileName) {
+        const safeFileName = escapeHtmlForModal(state.userSettings.lastRestoredFileName);
+        lastRestoredFileHtml = `
+            <div class="stats-row restored-file-stat">
+                <span>نام آخرین فایل بازیابی شده: <strong><bdi>${safeFileName}</bdi></strong></span>
+            </div>
+        `;
+    }
+
+    const hasDetails = Boolean(backupDateHtml || lastRestoredFileHtml || lastSessionHtml);
+    const prevToggle = statsContainer.querySelector('.stats-details-toggle');
+    const isExpanded = hasDetails && prevToggle?.getAttribute('aria-expanded') === 'true';
+
+    const toggleButtonHtml = hasDetails
+        ? `
+            <button
+                type="button"
+                class="stats-details-toggle${isExpanded ? ' open' : ''}"
+                aria-expanded="${isExpanded ? 'true' : 'false'}"
+                aria-controls="class-management-stats-details"
+            >
+                <span>جزئیات</span>
+                <span class="stats-details-caret" aria-hidden="true">▾</span>
+            </button>
+        `
+        : '';
+
+    const detailsPanelHtml = hasDetails
+        ? `
+            <div
+                id="class-management-stats-details"
+                class="stats-details-panel${isExpanded ? ' open' : ''}"
+                ${isExpanded ? '' : 'hidden'}
+            >
+                ${backupDateHtml}
+                ${lastRestoredFileHtml}
+                ${lastSessionHtml}
+            </div>
+        `
+        : '';
+
     statsContainer.innerHTML = `
-        <div class="stats-row main-stats">
-            <span>کل کلاس‌ها: <strong>${totalClasses}</strong></span>
-            <span>|</span>
-            <span>کل دانش‌آموزان: <strong>${totalStudents}</strong></span>
+        <div class="stats-row top-stats-row">
+            <div class="stats-row main-stats">
+                <span>کل کلاس‌ها: <strong>${totalClasses}</strong></span>
+                <span>|</span>
+                <span>کل دانش‌آموزان: <strong>${totalStudents}</strong></span>
+            </div>
+            ${toggleButtonHtml}
         </div>
-        ${backupDateHtml} 
+        ${detailsPanelHtml}
     `;
+
+    if (hasDetails) {
+        const toggleBtn = statsContainer.querySelector('.stats-details-toggle');
+        const detailsPanel = statsContainer.querySelector('#class-management-stats-details');
+        if (toggleBtn && detailsPanel) {
+            toggleBtn.addEventListener('click', () => {
+                const nextOpen = toggleBtn.getAttribute('aria-expanded') !== 'true';
+                toggleBtn.setAttribute('aria-expanded', String(nextOpen));
+                toggleBtn.classList.toggle('open', nextOpen);
+                detailsPanel.classList.toggle('open', nextOpen);
+                detailsPanel.hidden = !nextOpen;
+            });
+        }
+    }
 }
 
 export function renderClassList() {
@@ -5502,7 +5600,8 @@ export async function renderRestorePointsPage() {
                     const plainData = JSON.parse(jsonString);
 
                     // B. Trigger the existing Restore Modal
-                    showRestoreConfirmModal(plainData);
+                    const snapshotFileName = record.metadata?.name || record.file?.name || null;
+                    showRestoreConfirmModal(plainData, snapshotFileName);
 
                 } catch (err) {
                     console.error("Restore failed:", err);
