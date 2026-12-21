@@ -1184,6 +1184,7 @@ function renderStudentHomeworkInfo(student, sessionDisplayNumberMap, homeworkSpa
 function createAttendanceListItem(student, sessionDisplayNumberMap) {
     const li = document.createElement('li');
     li.className = 'attendance-list-item';
+    li.dataset.studentId = student.identity.studentId;
 
     // --- PREPARE ELEMENTS FOR ROW 3 (Required for Row 2 listeners) ---
     const absenceSpan = document.createElement('span');

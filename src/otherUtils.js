@@ -56,6 +56,63 @@ export function normalizeKeyboard(str) {
 }
 
 /**
+ * Checks whether targetText matches a search query using unified rules:
+ * - Normalizes Arabic/Persian character variants (ي→ی, ك→ک), case, whitespace, ZWNJ, and commas.
+ * - Matches multi-word queries in any order (every token must appear in targetText).
+ * - Supports Latin-to-Persian keyboard mapping (preserving ',' inside words since it maps to 'و').
+ * @param {string} targetText - Text to search within
+ * @param {string} query - User search input
+ * @returns {boolean}
+ */
+export function matchesSearchQuery(targetText, query) {
+    const trimmedQuery = typeof query === 'string' ? query.trim() : '';
+    if (!trimmedQuery) {
+        return true;
+    }
+
+    const cleanForSearch = (str) => normalizeText(String(str ?? '').toLowerCase()).replace(/،/g, '');
+    const normalizedTarget = cleanForSearch(targetText);
+    if (!normalizedTarget) {
+        return false;
+    }
+
+    const matchesAllTokens = (tokens) => {
+        const normalizedTokens = tokens
+            .map(token => cleanForSearch(token))
+            .filter(Boolean);
+        return normalizedTokens.length > 0 &&
+            normalizedTokens.every(token => normalizedTarget.includes(token));
+    };
+
+    // Match as typed (treat spaces, Persian comma ،, and ASCII comma , as separators)
+    const originalTokens = trimmedQuery.split(/[\s،,]+/);
+    if (matchesAllTokens(originalTokens)) {
+        return true;
+    }
+
+    // Match with keyboard layout mapping (preserve ',' inside words since it maps to 'و')
+    const mappedTokens = trimmedQuery
+        .split(/[\s،]+/)
+        .map(token => normalizeKeyboard(token));
+    return matchesAllTokens(mappedTokens);
+}
+
+/**
+ * Unified student matcher built on matchesSearchQuery using student identity fields.
+ * @param {object} student - Student model with identity.{firstName, lastName, name}
+ * @param {string} query - User search input
+ * @returns {boolean}
+ */
+export function matchesStudentSearch(student, query) {
+    if (!student || !student.identity) {
+        return false;
+    }
+    const { firstName, lastName, name } = student.identity;
+    const searchableText = [firstName, lastName, name].filter(Boolean).join(' ');
+    return matchesSearchQuery(searchableText, query);
+}
+
+/**
  * Parses student name using dot (.) as separator between first and last name and returns an object
  * with three keys: first name, last name, name.
  * @param {string} input - Raw name input (e.g., "علی . احمدی")
