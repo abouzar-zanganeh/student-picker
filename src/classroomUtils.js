@@ -22,6 +22,14 @@ export function getPresentStudents() {
     return presentStudents;
 }
 
+export function getUnknownAttendanceStudents(session = selectedSession, classroom = currentClassroom) {
+    if (!classroom || !session) return [];
+    return getActiveItems(classroom.students).filter(student => {
+        const record = session.studentRecords?.[student.identity.studentId];
+        return !record || !record.attendance || record.attendance === 'unknown';
+    });
+}
+
 /**
  * Converts Persian/Arabic numerals in a string to ASCII English digits.
  * @param {string|number} value

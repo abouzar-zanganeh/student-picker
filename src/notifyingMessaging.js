@@ -720,7 +720,7 @@ export function showLatenessModal({
         chip.type = 'button';
         chip.className = 'lateness-preset-chip';
         chip.dataset.minutes = String(mins);
-        chip.textContent = `${mins.toLocaleString('fa-IR')} د`;
+        chip.textContent = mins.toLocaleString('fa-IR');
         chip.addEventListener('click', () => {
             inputEl.value = String(mins);
             errorEl.hidden = true;

@@ -483,6 +483,25 @@ body.dark-mode .absentees-summary .summary-name:hover {
     color: #ffffff;
 }
 
+body.dark-mode .absentees-summary .summary-name.summary-name-unknown {
+    border-right-color: #9e9e9e;
+}
+
+body.dark-mode .absentees-summary .summary-name.summary-name-unknown:hover {
+    background-color: #616161;
+    color: #ffffff;
+    text-decoration: none;
+}
+
+body.dark-mode .absentees-summary .unknown-section-separator,
+body.dark-mode .absentees-summary .homework-section-separator {
+    border-top-color: #4a3520;
+}
+
+body.dark-mode .absentees-summary .all-present-message.all-present-with-unknown {
+    color: #ffcc80;
+}
+
 body.dark-mode .absentees-summary .attendance-counters {
     color: #a0a0a0;
     border-top-color: #4a3520;

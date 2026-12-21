@@ -40,7 +40,7 @@ import JSZip from 'jszip';
 import { toJalaali, toGregorian } from 'jalaali-js';
 import { showReportConfigModal } from './reports.js';
 import { showCustomConfirm, showBottomUpNotification, showLatenessModal } from './notifyingMessaging.js';
-import { getAbsentStudents, getPresentStudents, countHomeworkStatus, getStudentWarnings, getStudentLatenessSummary } from './classroomUtils.js';
+import { getAbsentStudents, getPresentStudents, getUnknownAttendanceStudents, countHomeworkStatus, getStudentWarnings, getStudentLatenessSummary } from './classroomUtils.js';
 import { showReportToAdminModal } from './adminReporting.js';
 
 // --- HTML Elements ---
@@ -1537,7 +1537,7 @@ function createAttendanceListItem(student, sessionDisplayNumberMap) {
     attendanceToggleBtn.addEventListener('mousedown', () => attLongPress = false);
     attendanceToggleBtn.addEventListener('touchstart', () => attLongPress = false, { passive: true });
 
-    const currentStatus = selectedSession.studentRecords[student.identity.studentId]?.attendance || 'present';
+    const currentStatus = selectedSession.studentRecords[student.identity.studentId]?.attendance || 'unknown';
 
     const updateButtonUI = (status) => {
         if (status === 'present') {
@@ -4252,10 +4252,7 @@ function createSessionActionButtons(session, displaySessionNumber) {
                 );
             };
 
-            const unmarkedStudents = getActiveItems(currentClassroom.students).filter(student => {
-                const record = session.studentRecords?.[student.identity.studentId];
-                return !record || !record.attendance || record.attendance === 'unknown';
-            });
+            const unmarkedStudents = getUnknownAttendanceStudents(session, currentClassroom);
 
             if (unmarkedStudents.length === 0) {
                 showCustomConfirm(
@@ -4265,21 +4262,11 @@ function createSessionActionButtons(session, displaySessionNumber) {
                 return;
             }
 
-            const escapeHtml = (str) => String(str)
-                .replace(/&/g, '&amp;')
-                .replace(/</g, '&lt;')
-                .replace(/>/g, '&gt;')
-                .replace(/"/g, '&quot;')
-                .replace(/'/g, '&#39;');
-
-            const countText = unmarkedStudents.length.toLocaleString('fa-IR');
-            const listItemsHtml = unmarkedStudents
-                .map(student => `<li>${escapeHtml(student.identity.name)}</li>`)
-                .join('');
-            const warningMessage =
-                `⚠️ حضور <strong>${countText}</strong> دانش‌آموز در جلسه شماره ${displaySessionNumber} هنوز مشخص نشده است (نامشخص).` +
-                `<div class="unmarked-students-list-box"><ul>${listItemsHtml}</ul></div>` +
-                `آیا مطمئن هستید که می‌خواهید جلسه را خاتمه دهید؟`;
+            const warningMessage = buildUnmarkedStudentsWarningHtml(
+                unmarkedStudents,
+                displaySessionNumber,
+                'آیا مطمئن هستید که می‌خواهید جلسه را خاتمه دهید؟'
+            );
 
             showCustomConfirm(
                 warningMessage,
@@ -4899,6 +4886,27 @@ export function renderTrashPage() {
     });
 }
 
+function escapeHtmlForModal(str) {
+    return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function buildUnmarkedStudentsWarningHtml(unmarkedStudents, displaySessionNumber, promptText) {
+    const countText = unmarkedStudents.length.toLocaleString('fa-IR');
+    const listItemsHtml = unmarkedStudents
+        .map(student => `<li>${escapeHtmlForModal(student.identity.name)}</li>`)
+        .join('');
+    return (
+        `⚠️ حضور <strong>${countText}</strong> دانش‌آموز در جلسه شماره ${displaySessionNumber} هنوز مشخص نشده است (حضور؟).` +
+        `<div class="unmarked-students-list-box"><ul>${listItemsHtml}</ul></div>` +
+        promptText
+    );
+}
+
 function createAbsenteesSummaryBox() {
     const summaryContainer = document.getElementById('absentees-summary-container');
     if (!summaryContainer) return;
@@ -4913,6 +4921,7 @@ function createAbsenteesSummaryBox() {
             <div class="attendance-counters">
                 <span>تعداد حاضرین: <strong id="present-count">0</strong></span>
                 <span>تعداد غایبین: <strong id="absent-count">0</strong></span>
+                <span>تعداد نامشخص: <strong id="unknown-count">0</strong></span>
             </div>
         </div>
     `;
@@ -4933,45 +4942,49 @@ function renderAbsenteesSummary() {
         return;
     }
 
-    const absentStudents = getActiveItems(currentClassroom.students).filter(student => {
-        const record = selectedSession.studentRecords[student.identity.studentId];
-        return record && record.attendance === 'absent';
-    });
+    const absentStudents = getAbsentStudents();
+    const presentStudents = getPresentStudents();
+    const unknownStudents = getUnknownAttendanceStudents(selectedSession, currentClassroom);
 
-    const allActiveStudents = getActiveItems(currentClassroom.students);
     const totalAbsent = absentStudents.length;
-    const totalPresent = allActiveStudents.filter(s => {
-        const record = selectedSession.studentRecords[s.identity.studentId];
-        return record && (record.attendance === 'present' || record.attendance === 'late');
-    }).length;
+    const totalPresent = presentStudents.length;
+    const totalUnknown = unknownStudents.length;
 
     const presentEl = document.getElementById('present-count');
     const absentEl = document.getElementById('absent-count');
+    const unknownEl = document.getElementById('unknown-count');
 
     if (presentEl) presentEl.textContent = totalPresent.toLocaleString('fa-IR');
     if (absentEl) absentEl.textContent = totalAbsent.toLocaleString('fa-IR');
+    if (unknownEl) unknownEl.textContent = totalUnknown.toLocaleString('fa-IR');
 
     const sessionDisplayNumberMap = getSessionDisplayMap(currentClassroom);
-    sessionNumberSpan.textContent = sessionDisplayNumberMap.get(selectedSession.sessionNumber);
+    const displaySessionNumber = sessionDisplayNumberMap.get(selectedSession.sessionNumber);
+    sessionNumberSpan.textContent = displaySessionNumber;
+
+    const calculateTotalAbsences = (s) => {
+        return currentClassroom.sessions.reduce((count, session) => {
+            if (session.isDeleted || session.isCancelled) return count;
+            const record = session.studentRecords[s.identity.studentId];
+            return count + (record && record.attendance === 'absent' ? 1 : 0);
+        }, 0);
+    };
 
     // Always show the box
     summaryBox.classList.add('visible');
     summaryList.innerHTML = '';
 
-    // Handle empty case FIRST
+    // Handle empty absentees case without falsely claiming everyone is present
     if (absentStudents.length === 0) {
-        summaryList.innerHTML = '<div class="all-present-message">✅ تمام دانش‌آموزان حاضر هستند</div>';
+        if (unknownStudents.length === 0) {
+            summaryList.innerHTML = '<div class="all-present-message">✅ تمام دانش‌آموزان حاضر هستند</div>';
+        } else {
+            summaryList.innerHTML = `<div class="all-present-message all-present-with-unknown">ℹ️ غایبی ثبت نشده، اما حضور ${totalUnknown.toLocaleString('fa-IR')} دانش‌آموز مشخص نیست.</div>`;
+        }
     }
 
     // Then render absent students
     absentStudents.forEach(student => {
-        const calculateTotalAbsences = (s) => {
-            return currentClassroom.sessions.reduce((count, session) => {
-                if (session.isDeleted || session.isCancelled) return count;
-                const record = session.studentRecords[s.identity.studentId];
-                return count + (record && record.attendance === 'absent' ? 1 : 0);
-            }, 0);
-        };
         const totalAbsences = calculateTotalAbsences(student);
 
         const nameTag = document.createElement('span');
@@ -4979,13 +4992,12 @@ function renderAbsenteesSummary() {
         nameTag.textContent = `${student.identity.name} (غیبت: ${totalAbsences})`;
 
         nameTag.addEventListener('click', () => {
-            const displayNumber = sessionDisplayNumberMap.get(selectedSession.sessionNumber);
             showLatenessModal({
                 student,
                 session: selectedSession,
                 classroom: currentClassroom,
                 source: 'auto',
-                displaySessionNumber: displayNumber,
+                displaySessionNumber,
                 onRecordLate: (minutes) => {
                     nameTag.classList.add('fading-out');
                     setTimeout(() => {
@@ -5008,13 +5020,109 @@ function renderAbsenteesSummary() {
         summaryList.appendChild(nameTag);
     });
 
-    // Remove any existing homework section elements from previous render
-    const existingSeparator = summaryList.parentElement.querySelector('.homework-section-separator');
-    const existingHeader = summaryList.parentElement.querySelector('.homework-section-header');
-    const existingList = summaryList.parentElement.querySelector('.homework-section-list');
-    if (existingSeparator) existingSeparator.remove();
-    if (existingHeader) existingHeader.remove();
-    if (existingList) existingList.remove();
+    const summaryParent = summaryList.parentElement;
+    const countersEl = summaryParent.querySelector('.attendance-counters');
+    const insertSectionEl = (el) => {
+        if (countersEl) {
+            summaryParent.insertBefore(el, countersEl);
+        } else {
+            summaryParent.appendChild(el);
+        }
+    };
+
+    // Remove any existing unknown/homework section elements from previous render
+    summaryParent.querySelectorAll(
+        '.unknown-section-separator, .unknown-section-header, .unknown-section-list, ' +
+        '.homework-section-separator, .homework-section-header, .homework-section-list'
+    ).forEach(el => el.remove());
+
+    // --- Unknown Attendance ("حضور؟") Section ---
+    if (unknownStudents.length > 0) {
+        const separator = document.createElement('hr');
+        separator.className = 'unknown-section-separator';
+        insertSectionEl(separator);
+
+        const unknownHeader = document.createElement('div');
+        unknownHeader.className = 'absentees-summary-header unknown-section-header';
+        unknownHeader.innerHTML = '<h4>❓ لیست دانش‌آموزان با حضور تعیین نشده</h4>';
+        insertSectionEl(unknownHeader);
+
+        const unknownList = document.createElement('div');
+        unknownList.className = 'summary-list unknown-section-list';
+
+        unknownStudents.forEach(student => {
+            const totalAbsences = calculateTotalAbsences(student);
+            const nameTag = document.createElement('span');
+            nameTag.className = 'summary-name summary-name-unknown';
+            nameTag.textContent = `${student.identity.name} (غیبت: ${totalAbsences})`;
+
+            nameTag.addEventListener('click', () => {
+                showCustomConfirm(
+                    `تعیین وضعیت حضور «${escapeHtmlForModal(student.identity.name)}» در جلسه شماره ${displaySessionNumber}:`,
+                    (_text, selectedStatus) => {
+                        if (selectedStatus === 'late') {
+                            showLatenessModal({
+                                student,
+                                session: selectedSession,
+                                classroom: currentClassroom,
+                                source: 'auto',
+                                displaySessionNumber,
+                                onRecordLate: (minutes) => {
+                                    nameTag.classList.add('fading-out');
+                                    setTimeout(() => {
+                                        selectedSession.setLateness(student.identity.studentId, minutes, 'auto');
+                                        saveData();
+                                        renderAttendancePage();
+                                        showBottomUpNotification(`✅ تأخیر ${minutes.toLocaleString('fa-IR')} دقیقه‌ای برای «${student.identity.name}» ثبت شد.`);
+                                    }, 200);
+                                },
+                                onMarkPresentOnly: () => {
+                                    nameTag.classList.add('fading-out');
+                                    setTimeout(() => {
+                                        selectedSession.setAttendance(student.identity.studentId, 'present');
+                                        saveData();
+                                        renderAttendancePage();
+                                    }, 200);
+                                }
+                            });
+                            return;
+                        }
+
+                        if (selectedStatus === 'present' || selectedStatus === 'absent') {
+                            nameTag.classList.add('fading-out');
+                            setTimeout(() => {
+                                const studentId = student.identity.studentId;
+                                selectedSession.setAttendance(studentId, selectedStatus);
+                                if (selectedStatus === 'absent' && selectedSession.studentRecords[studentId]) {
+                                    selectedSession.studentRecords[studentId].hadIssue = false;
+                                }
+                                saveData();
+                                renderAttendancePage();
+                                const statusLabel = selectedStatus === 'present' ? 'حاضر' : 'غایب';
+                                showBottomUpNotification(`✅ وضعیت حضور «${student.identity.name}» به «${statusLabel}» تغییر یافت.`);
+                            }, 200);
+                        }
+                    },
+                    {
+                        confirmText: 'ثبت وضعیت',
+                        cancelText: 'انصراف',
+                        confirmClass: 'btn-success',
+                        dropdown: true,
+                        dropdownLabel: 'وضعیت حضور:',
+                        dropdownSelected: 'present',
+                        dropdownOptions: [
+                            { value: 'present', label: '✅ حاضر' },
+                            { value: 'absent', label: '❌ غایب' },
+                            { value: 'late', label: '⏰ تاخیر' }
+                        ]
+                    }
+                );
+            });
+            unknownList.appendChild(nameTag);
+        });
+
+        insertSectionEl(unknownList);
+    }
 
     // --- Homework "None" & "Incomplete" Section ---
     const homeworkIssueStudents = getActiveItems(currentClassroom.students).filter(student => {
@@ -5026,13 +5134,13 @@ function renderAbsenteesSummary() {
         // Add separator line
         const separator = document.createElement('hr');
         separator.className = 'homework-section-separator';
-        summaryList.parentElement.appendChild(separator);
+        insertSectionEl(separator);
 
         // Add section header
         const homeworkHeader = document.createElement('div');
         homeworkHeader.className = 'absentees-summary-header homework-section-header';
         homeworkHeader.innerHTML = '<h4>📋 لیست افراد با نقص تکلیف</h4>';
-        summaryList.parentElement.appendChild(homeworkHeader);
+        insertSectionEl(homeworkHeader);
 
         // Create container for homework list
         const homeworkList = document.createElement('div');
@@ -5071,7 +5179,7 @@ function renderAbsenteesSummary() {
             homeworkList.appendChild(nameTag);
         });
 
-        summaryList.parentElement.appendChild(homeworkList);
+        insertSectionEl(homeworkList);
     }
 }
 
@@ -5101,29 +5209,48 @@ function setupAbsenteesCopyButton() {
         // Build the formatted string for the clipboard
         const allActiveStudents = getActiveItems(currentClassroom.students);
         const absentStudents = getAbsentStudents();
+        const presentStudents = getPresentStudents();
+        const unknownStudents = getUnknownAttendanceStudents(selectedSession, currentClassroom);
         const totalAbsent = absentStudents.length;
-        const totalPresent = allActiveStudents.length - totalAbsent;
+        const totalPresent = presentStudents.length;
+        const totalUnknown = unknownStudents.length;
+        const displaySessionNumber = getRealSessionNumber();
 
-        let textToCopy = `گزارش حضور و غیاب جلسه شماره ${getRealSessionNumber()}:\n\n`;
+        let textToCopy = `گزارش حضور و غیاب جلسه شماره ${displaySessionNumber}:\n\n`;
         textToCopy += `کلاس ${currentClassroom.info.name}\n`;
-        textToCopy += ` تاریخ ${formatPersianDate(selectedSession.createdAt)}\n\n`;
+        textToCopy += `تاریخ ${formatPersianDate(selectedSession.createdAt)}\n\n`;
         textToCopy += `✅ حاضرین: ${totalPresent.toLocaleString('fa-IR')}\n`;
-        textToCopy += `❌ غایبین: ${totalAbsent.toLocaleString('fa-IR')}\n\n`;
-        textToCopy += `لیست اسامی غایبین:\n\n`;
+        textToCopy += `❌ غایبین: ${totalAbsent.toLocaleString('fa-IR')}\n`;
+        if (totalUnknown > 0) {
+            textToCopy += `❓ تعیین نشده: ${totalUnknown.toLocaleString('fa-IR')}\n`;
+        }
+        textToCopy += `\nلیست اسامی غایبین:\n\n`;
 
         if (absentStudents.length === 0) {
-            textToCopy += `✅ تمام دانش‌آموزان حاضر هستند\n`;
+            if (unknownStudents.length === 0) {
+                textToCopy += `✅ تمام دانش‌آموزان حاضر هستند\n`;
+            } else {
+                textToCopy += `ℹ️ غایبی ثبت نشده است، اما وضعیت حضور برخی دانش‌آموزان هنوز مشخص نیست.\n`;
+            }
         } else {
             absentStudents.forEach(student => {
-                const totalAbsences = calculateTotalAbsences(student);
+                const totalAbsences = calculateTotalAbsences(student).toLocaleString('fa-IR');
                 textToCopy += `❌ ${student.identity.name} (تعداد غیبت‌ها: ${totalAbsences})\n`;
+            });
+        }
+
+        if (unknownStudents.length > 0) {
+            textToCopy += `\n❓ دانش‌آموزان با حضور تعیین نشده:\n\n`;
+            unknownStudents.forEach(student => {
+                const totalAbsences = calculateTotalAbsences(student).toLocaleString('fa-IR');
+                textToCopy += `❓ ${student.identity.name} (تعداد غیبت‌ها: ${totalAbsences})\n`;
             });
         }
 
         textToCopy += `\nلیست اسامی حاضرین:\n\n`;
 
-        getPresentStudents().forEach(student => {
-            const totalAbsences = calculateTotalAbsences(student);
+        presentStudents.forEach(student => {
+            const totalAbsences = calculateTotalAbsences(student).toLocaleString('fa-IR');
             textToCopy += `✅ ${student.identity.name} (تعداد غیبت‌ها: ${totalAbsences})\n`;
         });
 
@@ -5170,13 +5297,35 @@ function setupAbsenteesCopyButton() {
             });
         }
 
-        // Use the modern Clipboard API to copy the text
-        navigator.clipboard.writeText(textToCopy).then(() => {
-            showBottomUpNotification('✅ گزارش حضور و غیاب با موفقیت کپی شد.');
-        }).catch(err => {
-            console.error('Failed to copy text: ', err);
-            showBottomUpNotification('❌خطا در کپی کردن گزارش.');
-        });
+        const performCopy = () => {
+            navigator.clipboard.writeText(textToCopy).then(() => {
+                showBottomUpNotification('✅ گزارش حضور و غیاب با موفقیت کپی شد.');
+            }).catch(err => {
+                console.error('Failed to copy text: ', err);
+                showBottomUpNotification('❌خطا در کپی کردن گزارش.');
+            });
+        };
+
+        if (unknownStudents.length === 0) {
+            performCopy();
+            return;
+        }
+
+        const warningMessage = buildUnmarkedStudentsWarningHtml(
+            unknownStudents,
+            displaySessionNumber,
+            'آیا می‌خواهید گزارش را با همین وضعیت کپی کنید؟'
+        );
+
+        showCustomConfirm(
+            warningMessage,
+            performCopy,
+            {
+                confirmText: 'کپی گزارش',
+                cancelText: 'انصراف',
+                confirmClass: 'btn-warning'
+            }
+        );
     });
 }
 

@@ -2582,6 +2582,29 @@ textarea,
     border-right: 3px solid var(--color-warning);
 }
 
+.summary-name.summary-name-unknown {
+    border-right: 3px solid #6c757d;
+}
+
+.summary-name.summary-name-unknown:hover {
+    background-color: #6c757d;
+    color: var(--color-text-light);
+    text-decoration: none;
+}
+
+.unknown-section-separator,
+.homework-section-separator {
+    border: none;
+    border-top: 1px dashed var(--color-border);
+    margin: 14px 0 12px;
+}
+
+.all-present-message.all-present-with-unknown {
+    color: #856404;
+    font-size: 14px;
+    text-align: center;
+}
+
 .unmarked-students-list-box {
     max-height: 180px;
     overflow-y: auto;
@@ -3793,8 +3816,9 @@ label {
 
 .attendance-counters {
     display: flex;
+    flex-wrap: wrap;
     justify-content: center;
-    gap: 20px;
+    gap: 10px 20px;
     margin-top: 15px;
     padding-top: 10px;
     border-top: 1px dashed var(--color-border);
