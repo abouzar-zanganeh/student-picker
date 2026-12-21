@@ -970,6 +970,7 @@ button:disabled:hover {
 .att-row-3 {
     display: flex;
     justify-content: space-between;
+    align-items: center;
     flex-wrap: wrap;
     /* Key: Allows creating a 4th row if content overflows */
     gap: 10px;
@@ -983,6 +984,98 @@ button:disabled:hover {
     font-size: 12px;
     color: var(--color-text-muted);
     white-space: nowrap;
+}
+
+.absence-toggle-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--color-text-dark, #333);
+    background-color: #eceff3;
+    border: 1px solid #d5dbe3;
+    border-radius: 8px;
+    cursor: pointer;
+    line-height: 1.4;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.absence-toggle-btn:hover,
+.absence-toggle-btn.open {
+    background-color: #e2e8f0;
+    border-color: var(--color-primary);
+}
+
+.absence-caret {
+    display: inline-block;
+    font-size: 10px;
+    line-height: 1;
+    transition: transform 0.2s ease;
+}
+
+.absence-toggle-btn.open .absence-caret {
+    transform: rotate(180deg);
+}
+
+.absence-details {
+    flex-basis: 100%;
+    order: 3;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    padding-top: 8px;
+    margin-top: 2px;
+    border-top: 1px dashed #d8dee6;
+    font-size: 12px;
+    color: var(--color-text-muted);
+}
+
+.absence-details[hidden] {
+    display: none;
+}
+
+.absence-details-label {
+    font-weight: 600;
+    flex-shrink: 0;
+}
+
+.absence-sessions-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    min-width: 0;
+}
+
+.absence-session-chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 24px;
+    padding: 2px 7px;
+    border-radius: 6px;
+    background-color: #eef1f5;
+    border: 1px solid #dce2ea;
+    color: var(--color-text-dark, #333);
+    font-size: 12px;
+    line-height: 1.3;
+}
+
+.absence-session-chip.makeup-absence,
+.absence-session-chip.incomplete-homework {
+    color: var(--color-warning);
+    border-color: var(--color-warning);
+    background-color: rgba(255, 193, 7, 0.12);
+}
+
+.absence-session-chip.none-homework {
+    color: var(--color-strong-warning);
+    border-color: var(--color-strong-warning);
+    background-color: rgba(217, 83, 79, 0.12);
 }
 
 /* Ensure buttons are touch-friendly sized */

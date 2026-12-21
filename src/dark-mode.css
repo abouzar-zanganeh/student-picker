@@ -215,6 +215,42 @@ body.dark-mode .att-row-3 {
 
 }
 
+body.dark-mode .absence-toggle-btn {
+    color: #e6e6e6;
+    background-color: #25334d;
+    border-color: #3b4d70;
+}
+
+body.dark-mode .absence-toggle-btn:hover,
+body.dark-mode .absence-toggle-btn.open {
+    background-color: #2f4163;
+    border-color: var(--color-primary);
+}
+
+body.dark-mode .absence-details {
+    border-top-color: #3b4d70;
+    color: #b8c2d1;
+}
+
+body.dark-mode .absence-session-chip {
+    background-color: #1f2b40;
+    border-color: #344563;
+    color: #e6e6e6;
+}
+
+body.dark-mode .absence-session-chip.makeup-absence,
+body.dark-mode .absence-session-chip.incomplete-homework {
+    color: var(--color-warning);
+    border-color: var(--color-warning);
+    background-color: rgba(255, 193, 7, 0.15);
+}
+
+body.dark-mode .absence-session-chip.none-homework {
+    color: var(--color-strong-warning);
+    border-color: var(--color-strong-warning);
+    background-color: rgba(239, 83, 80, 0.18);
+}
+
 /*  input placeholders in dark mode - make them more visible */
 body.dark-mode input::placeholder,
 body.dark-mode textarea::placeholder {

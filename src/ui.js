@@ -1100,8 +1100,16 @@ export function renderBreadcrumbs() {
 }
 
 
-function renderStudentAbsenceInfo(student, sessionDisplayNumberMap, absenceSpan) {
+function renderStudentAbsenceInfo(student, sessionDisplayNumberMap, absenceSpan, absenceDetailsEl) {
     absenceSpan.innerHTML = '';
+
+    const detailsEl = absenceDetailsEl || absenceSpan.parentElement?.querySelector('.absence-details');
+    const wasOpen = Boolean(detailsEl && !detailsEl.hidden);
+
+    if (detailsEl) {
+        detailsEl.innerHTML = '';
+        detailsEl.hidden = true;
+    }
 
     // Get full info for each absent session, including makeup status
     const absentSessions = currentClassroom.sessions
@@ -1115,31 +1123,77 @@ function renderStudentAbsenceInfo(student, sessionDisplayNumberMap, absenceSpan)
         // This safely filters out any sessions that might be absent but are now cancelled
         .filter(sessionInfo => sessionInfo.number !== undefined);
 
-    // Rebuild the content with proper styling
-    if (absentSessions.length > 0) {
-        absenceSpan.appendChild(document.createTextNode('جلسات غایب: '));
-
-        absentSessions.forEach((sessionInfo, index) => {
-            const numberSpan = document.createElement('span');
-            numberSpan.textContent = sessionInfo.number;
-
-            if (sessionInfo.isMakeup) {
-                numberSpan.classList.add('makeup-absence');
-            }
-            absenceSpan.appendChild(numberSpan);
-
-            if (index < absentSessions.length - 1) {
-                absenceSpan.appendChild(document.createTextNode('، '));
-            }
-        });
-    } else {
-        absenceSpan.textContent = 'جلسات غایب: بدون غیبت ⭐';
+    if (absentSessions.length === 0) {
+        absenceSpan.textContent = 'بدون غیبت ⭐';
+        return;
     }
+
+    const countText = absentSessions.length.toLocaleString('fa-IR');
+    const toggleBtn = document.createElement('button');
+    toggleBtn.type = 'button';
+    toggleBtn.className = 'absence-toggle-btn';
+    toggleBtn.setAttribute('aria-expanded', 'false');
+    toggleBtn.setAttribute('aria-label', `تعداد جلسات غایب: ${countText}. برای مشاهده شماره جلسات کلیک کنید`);
+
+    const labelSpan = document.createElement('span');
+    labelSpan.textContent = `غیبت: ${countText}`;
+
+    const caretSpan = document.createElement('span');
+    caretSpan.className = 'absence-caret';
+    caretSpan.setAttribute('aria-hidden', 'true');
+    caretSpan.textContent = '▾';
+
+    toggleBtn.appendChild(labelSpan);
+    toggleBtn.appendChild(caretSpan);
+    absenceSpan.appendChild(toggleBtn);
+
+    if (!detailsEl) return;
+
+    const detailsLabel = document.createElement('span');
+    detailsLabel.className = 'absence-details-label';
+    detailsLabel.textContent = 'جلسات غایب:';
+    detailsEl.appendChild(detailsLabel);
+
+    const chipsWrap = document.createElement('div');
+    chipsWrap.className = 'absence-sessions-list';
+
+    absentSessions.forEach(sessionInfo => {
+        const chip = document.createElement('span');
+        chip.className = 'absence-session-chip';
+        chip.textContent = sessionInfo.number;
+
+        if (sessionInfo.isMakeup) {
+            chip.classList.add('makeup-absence');
+            chip.title = 'جلسه جبرانی';
+        }
+        chipsWrap.appendChild(chip);
+    });
+    detailsEl.appendChild(chipsWrap);
+
+    if (wasOpen) {
+        detailsEl.hidden = false;
+        toggleBtn.classList.add('open');
+        toggleBtn.setAttribute('aria-expanded', 'true');
+    }
+
+    toggleBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const isNowOpen = detailsEl.hidden;
+        detailsEl.hidden = !isNowOpen;
+        toggleBtn.classList.toggle('open', isNowOpen);
+        toggleBtn.setAttribute('aria-expanded', String(isNowOpen));
+    });
 }
 
 function renderStudentHomeworkInfo(student, sessionDisplayNumberMap, homeworkSpan, options = {}) {
-    const { includePrefix = true } = options;
+    const { includePrefix = true, detailsEl = null } = options;
     homeworkSpan.innerHTML = ''; // Clear previous content
+
+    const wasOpen = Boolean(detailsEl && !detailsEl.hidden);
+    if (detailsEl) {
+        detailsEl.innerHTML = '';
+        detailsEl.hidden = true;
+    }
 
     // Find all sessions where homework was 'incomplete' or 'none'
     const incompleteSessions = currentClassroom.sessions
@@ -1154,6 +1208,73 @@ function renderStudentHomeworkInfo(student, sessionDisplayNumberMap, homeworkSpa
         }))
         .filter(sessionInfo => sessionInfo.number !== undefined); // Ensure cancelled sessions are out
 
+    // Attendance card mode: concise clickable count + expandable session chips
+    if (detailsEl) {
+        if (incompleteSessions.length === 0) {
+            homeworkSpan.textContent = 'بدون نقص تکلیف ⭐';
+            return;
+        }
+
+        const countText = incompleteSessions.length.toLocaleString('fa-IR');
+        const toggleBtn = document.createElement('button');
+        toggleBtn.type = 'button';
+        toggleBtn.className = 'absence-toggle-btn';
+        toggleBtn.setAttribute('aria-expanded', 'false');
+        toggleBtn.setAttribute('aria-label', `تعداد تکالیف ناقص: ${countText}. برای مشاهده شماره جلسات کلیک کنید`);
+
+        const labelSpan = document.createElement('span');
+        labelSpan.textContent = `تکالیف ناقص: ${countText}`;
+
+        const caretSpan = document.createElement('span');
+        caretSpan.className = 'absence-caret';
+        caretSpan.setAttribute('aria-hidden', 'true');
+        caretSpan.textContent = '▾';
+
+        toggleBtn.appendChild(labelSpan);
+        toggleBtn.appendChild(caretSpan);
+        homeworkSpan.appendChild(toggleBtn);
+
+        const detailsLabel = document.createElement('span');
+        detailsLabel.className = 'absence-details-label';
+        detailsLabel.textContent = 'تکالیف ناقص:';
+        detailsEl.appendChild(detailsLabel);
+
+        const chipsWrap = document.createElement('div');
+        chipsWrap.className = 'absence-sessions-list';
+
+        incompleteSessions.forEach(sessionInfo => {
+            const chip = document.createElement('span');
+            chip.className = 'absence-session-chip';
+            chip.textContent = sessionInfo.number;
+
+            if (sessionInfo.status === 'incomplete') {
+                chip.classList.add('incomplete-homework');
+                chip.title = 'تکلیف ناقص';
+            } else if (sessionInfo.status === 'none') {
+                chip.classList.add('none-homework');
+                chip.title = 'بدون تکلیف';
+            }
+            chipsWrap.appendChild(chip);
+        });
+        detailsEl.appendChild(chipsWrap);
+
+        if (wasOpen) {
+            detailsEl.hidden = false;
+            toggleBtn.classList.add('open');
+            toggleBtn.setAttribute('aria-expanded', 'true');
+        }
+
+        toggleBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const isNowOpen = detailsEl.hidden;
+            detailsEl.hidden = !isNowOpen;
+            toggleBtn.classList.toggle('open', isNowOpen);
+            toggleBtn.setAttribute('aria-expanded', String(isNowOpen));
+        });
+        return;
+    }
+
+    // Inline fallback (used in student profile stats box)
     if (incompleteSessions.length > 0) {
         if (includePrefix) {
             homeworkSpan.appendChild(document.createTextNode('تکالیف ناقص: '));
@@ -1190,8 +1311,16 @@ function createAttendanceListItem(student, sessionDisplayNumberMap) {
     const absenceSpan = document.createElement('span');
     absenceSpan.className = 'absence-info';
 
+    const absenceDetailsDiv = document.createElement('div');
+    absenceDetailsDiv.className = 'absence-details';
+    absenceDetailsDiv.hidden = true;
+
     const homeworkInfoSpan = document.createElement('span');
     homeworkInfoSpan.className = 'homework-info';
+
+    const homeworkDetailsDiv = document.createElement('div');
+    homeworkDetailsDiv.className = 'absence-details homework-details';
+    homeworkDetailsDiv.hidden = true;
 
 
     // --- ROW 1: Checkbox + Student Name ---
@@ -1353,7 +1482,7 @@ function createAttendanceListItem(student, sessionDisplayNumberMap) {
         saveData();
 
         updateButtonUI(newStatus);
-        renderStudentAbsenceInfo(student, sessionDisplayNumberMap, absenceSpan);
+        renderStudentAbsenceInfo(student, sessionDisplayNumberMap, absenceSpan, absenceDetailsDiv);
         renderStudentStatsList();
         renderAbsenteesSummary();
     });
@@ -1466,7 +1595,7 @@ function createAttendanceListItem(student, sessionDisplayNumberMap) {
 
         homeworkBtn.className = `homework-status-btn ${nextStatus}`;
         homeworkBtn.title = homeworkTooltipMap[nextStatus];
-        renderStudentHomeworkInfo(student, sessionDisplayNumberMap, homeworkInfoSpan);
+        renderStudentHomeworkInfo(student, sessionDisplayNumberMap, homeworkInfoSpan, { detailsEl: homeworkDetailsDiv });
         renderAbsenteesSummary();
     });
 
@@ -1537,7 +1666,7 @@ function createAttendanceListItem(student, sessionDisplayNumberMap) {
             saveData();
             showBottomUpNotification("✅یادداشت تکلیف ذخیره شد.");
             homeworkNoteBtn.innerHTML = content ? '✍️' : '🧾';
-            renderStudentHomeworkInfo(student, sessionDisplayNumberMap, homeworkInfoSpan);
+            renderStudentHomeworkInfo(student, sessionDisplayNumberMap, homeworkInfoSpan, { detailsEl: homeworkDetailsDiv });
         });
 
         openModal('add-note-modal');
@@ -1570,11 +1699,13 @@ function createAttendanceListItem(student, sessionDisplayNumberMap) {
     row3.className = 'att-row-3';
 
     // Populate initial text
-    renderStudentAbsenceInfo(student, sessionDisplayNumberMap, absenceSpan);
-    renderStudentHomeworkInfo(student, sessionDisplayNumberMap, homeworkInfoSpan);
+    renderStudentAbsenceInfo(student, sessionDisplayNumberMap, absenceSpan, absenceDetailsDiv);
+    renderStudentHomeworkInfo(student, sessionDisplayNumberMap, homeworkInfoSpan, { detailsEl: homeworkDetailsDiv });
 
     row3.appendChild(absenceSpan); // Right side
     row3.appendChild(homeworkInfoSpan); // Left side
+    row3.appendChild(absenceDetailsDiv); // Full-width expandable row below stats
+    row3.appendChild(homeworkDetailsDiv); // Full-width expandable row below stats
 
     // --- ASSEMBLE CARD ---
     li.appendChild(row1);
@@ -1641,17 +1772,8 @@ export function renderAttendancePage() {
     searchContainer.className = 'student-search-container';
     searchContainer.appendChild(attendanceSearchInput);
 
-    // Create containers for labels
-    const labelsContainer = document.createElement('div');
-    labelsContainer.className = 'header-labels-container';
-    labelsContainer.innerHTML = `
-    <span class="header-label">تکلیف</span>
-    <span class="header-label">حضور</span>
-`;
-
-    // Add the new elements to the header
+    // Add the search container to the header
     headerLi.appendChild(searchContainer);
-    headerLi.appendChild(labelsContainer);
 
     attendanceListUl.appendChild(headerLi);
 
@@ -4589,7 +4711,7 @@ function createAbsenteesSummaryBox() {
         <div id="absentees-summary-box" class="absentees-summary">
             <div class="absentees-summary-header">
                 <h4>لیست غایبین جلسه شماره <span id="absentee-summary-session-number"></span></h4>
-                <button id="copy-absentees-btn" class="btn-icon" title="کپی لیست غایبین">📋</button>
+                <button id="copy-absentees-btn" class="btn-icon" title="کپی گزارش حضور و غیاب">📋</button>
             </div>
             <div id="absentees-summary-list" class="summary-list"></div>
             <div class="attendance-counters">
@@ -4739,11 +4861,6 @@ function setupAbsenteesCopyButton() {
     copyBtn.addEventListener('click', () => {
         if (!currentClassroom || !selectedSession) return;
 
-        if (getAbsentStudents().length === 0) {
-            showBottomUpNotification('⚠️لیست غایبین خالی است.');
-            return;
-        }
-
         // Helper to calculate total absences for the text format
         const calculateTotalAbsences = (s) => {
             return currentClassroom.sessions.reduce((count, session) => {
@@ -4755,7 +4872,8 @@ function setupAbsenteesCopyButton() {
 
         // Build the formatted string for the clipboard
         const allActiveStudents = getActiveItems(currentClassroom.students);
-        const totalAbsent = getAbsentStudents().length;
+        const absentStudents = getAbsentStudents();
+        const totalAbsent = absentStudents.length;
         const totalPresent = allActiveStudents.length - totalAbsent;
 
         let textToCopy = `گزارش حضور و غیاب جلسه شماره ${getRealSessionNumber()}:\n\n`;
@@ -4765,10 +4883,14 @@ function setupAbsenteesCopyButton() {
         textToCopy += `❌ غایبین: ${totalAbsent.toLocaleString('fa-IR')}\n\n`;
         textToCopy += `لیست اسامی غایبین:\n\n`;
 
-        getAbsentStudents().forEach(student => {
-            const totalAbsences = calculateTotalAbsences(student);
-            textToCopy += `❌ ${student.identity.name} (تعداد غیبت‌ها: ${totalAbsences})\n`;
-        });
+        if (absentStudents.length === 0) {
+            textToCopy += `✅ تمام دانش‌آموزان حاضر هستند\n`;
+        } else {
+            absentStudents.forEach(student => {
+                const totalAbsences = calculateTotalAbsences(student);
+                textToCopy += `❌ ${student.identity.name} (تعداد غیبت‌ها: ${totalAbsences})\n`;
+            });
+        }
 
         textToCopy += `\nلیست اسامی حاضرین:\n\n`;
 
@@ -4777,8 +4899,21 @@ function setupAbsenteesCopyButton() {
             textToCopy += `✅ ${student.identity.name} (تعداد غیبت‌ها: ${totalAbsences})\n`;
         });
 
-        // --- New: Homework 'none' section ---
-        const studentsWithNoHomework = getActiveItems(currentClassroom.students).filter(student => {
+        const sessionMap = getSessionDisplayMap(currentClassroom);
+        const getHomeworkSessionsByStatus = (student, status) => {
+            return currentClassroom.sessions
+                .filter(session => {
+                    if (session.isDeleted || session.isCancelled) return false;
+                    const record = session.studentRecords[student.identity.studentId];
+                    return record && record.homework && record.homework.status === status;
+                })
+                .map(session => sessionMap.get(session.sessionNumber))
+                .filter(num => num !== undefined)
+                .sort((a, b) => a - b);
+        };
+
+        // --- Homework 'none' section ---
+        const studentsWithNoHomework = allActiveStudents.filter(student => {
             const record = selectedSession.studentRecords[student.identity.studentId];
             return record && record.homework && record.homework.status === 'none';
         });
@@ -4787,31 +4922,32 @@ function setupAbsenteesCopyButton() {
             textToCopy += `\n🟠 دانش‌آموزانی که تکلیف ندارند:\n\n`;
 
             studentsWithNoHomework.forEach(student => {
-                // Find sessions where this student had homework status 'none'
-                const noneHomeworkSessions = currentClassroom.sessions
-                    .filter(session => {
-                        if (session.isDeleted || session.isCancelled) return false;
-                        const record = session.studentRecords[student.identity.studentId];
-                        return record && record.homework && record.homework.status === 'none';
-                    })
-                    .map(session => {
-                        const sessionMap = getSessionDisplayMap(currentClassroom);
-                        return sessionMap.get(session.sessionNumber);
-                    })
-                    .filter(num => num !== undefined)
-                    .sort((a, b) => a - b);
+                const sessionNumbers = getHomeworkSessionsByStatus(student, 'none').join('، ');
+                textToCopy += `🔴 ${student.identity.name} (بدون تکلیف در جلسات: ${sessionNumbers})\n`;
+            });
+        }
 
-                const sessionNumbers = noneHomeworkSessions.join('، ');
-                textToCopy += `⚠️ ${student.identity.name} (نقص تکلیف در جلسات: ${sessionNumbers})\n`;
+        // --- Homework 'incomplete' section ---
+        const studentsWithIncompleteHomework = allActiveStudents.filter(student => {
+            const record = selectedSession.studentRecords[student.identity.studentId];
+            return record && record.homework && record.homework.status === 'incomplete';
+        });
+
+        if (studentsWithIncompleteHomework.length > 0) {
+            textToCopy += `\n🟡 دانش‌آموزانی که تکلیف ناقص دارند:\n\n`;
+
+            studentsWithIncompleteHomework.forEach(student => {
+                const sessionNumbers = getHomeworkSessionsByStatus(student, 'incomplete').join('، ');
+                textToCopy += `⚠️ ${student.identity.name} (تکلیف ناقص در جلسات: ${sessionNumbers})\n`;
             });
         }
 
         // Use the modern Clipboard API to copy the text
         navigator.clipboard.writeText(textToCopy).then(() => {
-            showBottomUpNotification('✅لیست غایبین با موفقیت کپی شد.');
+            showBottomUpNotification('✅ گزارش حضور و غیاب با موفقیت کپی شد.');
         }).catch(err => {
             console.error('Failed to copy text: ', err);
-            showBottomUpNotification('❌خطا در کپی کردن لیست.');
+            showBottomUpNotification('❌خطا در کپی کردن گزارش.');
         });
     });
 }
