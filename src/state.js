@@ -315,6 +315,9 @@ export function rehydrateData(plainClassrooms) {
                         record.homework.comment
                     );
                 }
+                if (record.lateness === undefined) {
+                    record.lateness = null;
+                }
             }
 
             sessionInstance.lastWinnerByCategory = plainSession.lastWinnerByCategory;
@@ -555,6 +558,7 @@ export function resetAllStudentCounters() {
                 const studentId = student.identity.studentId;
                 if (session.studentRecords[studentId]) {
                     session.studentRecords[studentId].attendance = 'present';
+                    session.studentRecords[studentId].lateness = null;
                 }
             });
         });

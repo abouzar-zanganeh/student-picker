@@ -39,8 +39,8 @@ import JSZip from 'jszip';
 
 import { toJalaali, toGregorian } from 'jalaali-js';
 import { showReportConfigModal } from './reports.js';
-import { showCustomConfirm, showBottomUpNotification } from './notifyingMessaging.js';
-import { getAbsentStudents, getPresentStudents, countHomeworkStatus, getStudentWarnings } from './classroomUtils.js';
+import { showCustomConfirm, showBottomUpNotification, showLatenessModal } from './notifyingMessaging.js';
+import { getAbsentStudents, getPresentStudents, countHomeworkStatus, getStudentWarnings, getStudentLatenessSummary } from './classroomUtils.js';
 import { showReportToAdminModal } from './adminReporting.js';
 
 // --- HTML Elements ---
@@ -1100,11 +1100,13 @@ export function renderBreadcrumbs() {
 }
 
 
-function renderStudentAbsenceInfo(student, sessionDisplayNumberMap, absenceSpan, absenceDetailsEl) {
+function renderStudentAbsenceInfo(student, sessionDisplayNumberMap, absenceSpan, absenceDetailsEl, noAbsenceStarEl = null) {
     absenceSpan.innerHTML = '';
 
     const detailsEl = absenceDetailsEl || absenceSpan.parentElement?.querySelector('.absence-details');
     const wasOpen = Boolean(detailsEl && !detailsEl.hidden);
+    const prevLatenessList = detailsEl?.querySelector('.lateness-sessions-list');
+    const wasLatenessOpen = Boolean(prevLatenessList && !prevLatenessList.hidden);
 
     if (detailsEl) {
         detailsEl.innerHTML = '';
@@ -1123,20 +1125,40 @@ function renderStudentAbsenceInfo(student, sessionDisplayNumberMap, absenceSpan,
         // This safely filters out any sessions that might be absent but are now cancelled
         .filter(sessionInfo => sessionInfo.number !== undefined);
 
-    if (absentSessions.length === 0) {
-        absenceSpan.textContent = 'بدون غیبت ⭐';
+    const latenessSummary = getStudentLatenessSummary(student, currentClassroom, sessionDisplayNumberMap);
+
+    // Update separate "no absence" star badge next to homework star
+    if (noAbsenceStarEl) {
+        if (absentSessions.length === 0) {
+            noAbsenceStarEl.textContent = 'بدون غیبت ⭐';
+            noAbsenceStarEl.hidden = false;
+        } else {
+            noAbsenceStarEl.textContent = '';
+            noAbsenceStarEl.hidden = true;
+        }
+    }
+
+    const absentCountText = absentSessions.length.toLocaleString('fa-IR');
+    const lateCountText = latenessSummary.count.toLocaleString('fa-IR');
+    const summaryText = `غیبت: ${absentCountText} | تاخیر: ${lateCountText}`;
+    const hasDetails = absentSessions.length > 0 || latenessSummary.count > 0;
+
+    if (!hasDetails) {
+        const staticSummary = document.createElement('span');
+        staticSummary.className = 'absence-static-summary';
+        staticSummary.textContent = summaryText;
+        absenceSpan.appendChild(staticSummary);
         return;
     }
 
-    const countText = absentSessions.length.toLocaleString('fa-IR');
     const toggleBtn = document.createElement('button');
     toggleBtn.type = 'button';
     toggleBtn.className = 'absence-toggle-btn';
     toggleBtn.setAttribute('aria-expanded', 'false');
-    toggleBtn.setAttribute('aria-label', `تعداد جلسات غایب: ${countText}. برای مشاهده شماره جلسات کلیک کنید`);
+    toggleBtn.setAttribute('aria-label', `${summaryText}. برای مشاهده جزئیات کلیک کنید`);
 
     const labelSpan = document.createElement('span');
-    labelSpan.textContent = `غیبت: ${countText}`;
+    labelSpan.textContent = summaryText;
 
     const caretSpan = document.createElement('span');
     caretSpan.className = 'absence-caret';
@@ -1149,26 +1171,88 @@ function renderStudentAbsenceInfo(student, sessionDisplayNumberMap, absenceSpan,
 
     if (!detailsEl) return;
 
-    const detailsLabel = document.createElement('span');
-    detailsLabel.className = 'absence-details-label';
-    detailsLabel.textContent = 'جلسات غایب:';
-    detailsEl.appendChild(detailsLabel);
+    // 1. Absent sessions row
+    if (absentSessions.length > 0) {
+        const absentRow = document.createElement('div');
+        absentRow.className = 'absence-detail-row';
 
-    const chipsWrap = document.createElement('div');
-    chipsWrap.className = 'absence-sessions-list';
+        const detailsLabel = document.createElement('span');
+        detailsLabel.className = 'absence-details-label';
+        detailsLabel.textContent = 'جلسات غایب:';
+        absentRow.appendChild(detailsLabel);
 
-    absentSessions.forEach(sessionInfo => {
-        const chip = document.createElement('span');
-        chip.className = 'absence-session-chip';
-        chip.textContent = sessionInfo.number;
+        const chipsWrap = document.createElement('div');
+        chipsWrap.className = 'absence-sessions-list';
 
-        if (sessionInfo.isMakeup) {
-            chip.classList.add('makeup-absence');
-            chip.title = 'جلسه جبرانی';
+        absentSessions.forEach(sessionInfo => {
+            const chip = document.createElement('span');
+            chip.className = 'absence-session-chip';
+            chip.textContent = sessionInfo.number;
+
+            if (sessionInfo.isMakeup) {
+                chip.classList.add('makeup-absence');
+                chip.title = 'جلسه جبرانی';
+            }
+            chipsWrap.appendChild(chip);
+        });
+        absentRow.appendChild(chipsWrap);
+        detailsEl.appendChild(absentRow);
+    }
+
+    // 2. Lateness section (cumulative summary expandable to per-session minutes)
+    if (latenessSummary.count > 0) {
+        const latenessSection = document.createElement('div');
+        latenessSection.className = 'lateness-detail-section';
+
+        const totalMinutesText = latenessSummary.totalMinutes.toLocaleString('fa-IR');
+        const latenessToggleBtn = document.createElement('button');
+        latenessToggleBtn.type = 'button';
+        latenessToggleBtn.className = 'lateness-toggle-btn';
+        latenessToggleBtn.setAttribute('aria-expanded', 'false');
+
+        const lateLabelSpan = document.createElement('span');
+        lateLabelSpan.textContent = `تاخیرها: ${lateCountText} بار (${totalMinutesText} دقیقه)`;
+
+        const lateCaretSpan = document.createElement('span');
+        lateCaretSpan.className = 'absence-caret';
+        lateCaretSpan.setAttribute('aria-hidden', 'true');
+        lateCaretSpan.textContent = '▾';
+
+        latenessToggleBtn.appendChild(lateLabelSpan);
+        latenessToggleBtn.appendChild(lateCaretSpan);
+
+        const latenessList = document.createElement('div');
+        latenessList.className = 'lateness-sessions-list';
+        latenessList.hidden = true;
+
+        latenessSummary.entries.forEach(entry => {
+            const chip = document.createElement('span');
+            chip.className = 'absence-session-chip lateness-chip';
+            const displayNumFa = entry.displayNumber.toLocaleString('fa-IR');
+            const minsFa = entry.minutes.toLocaleString('fa-IR');
+            chip.textContent = `جلسه ${displayNumFa} (${minsFa} د)`;
+            chip.title = `جلسه ${displayNumFa}: ${minsFa} دقیقه تأخیر`;
+            latenessList.appendChild(chip);
+        });
+
+        if (wasLatenessOpen) {
+            latenessList.hidden = false;
+            latenessToggleBtn.classList.add('open');
+            latenessToggleBtn.setAttribute('aria-expanded', 'true');
         }
-        chipsWrap.appendChild(chip);
-    });
-    detailsEl.appendChild(chipsWrap);
+
+        latenessToggleBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const isNowOpen = latenessList.hidden;
+            latenessList.hidden = !isNowOpen;
+            latenessToggleBtn.classList.toggle('open', isNowOpen);
+            latenessToggleBtn.setAttribute('aria-expanded', String(isNowOpen));
+        });
+
+        latenessSection.appendChild(latenessToggleBtn);
+        latenessSection.appendChild(latenessList);
+        detailsEl.appendChild(latenessSection);
+    }
 
     if (wasOpen) {
         detailsEl.hidden = false;
@@ -1310,6 +1394,10 @@ function createAttendanceListItem(student, sessionDisplayNumberMap) {
     // --- PREPARE ELEMENTS FOR ROW 3 (Required for Row 2 listeners) ---
     const absenceSpan = document.createElement('span');
     absenceSpan.className = 'absence-info';
+
+    const noAbsenceStarSpan = document.createElement('span');
+    noAbsenceStarSpan.className = 'no-absence-star';
+    noAbsenceStarSpan.hidden = true;
 
     const absenceDetailsDiv = document.createElement('div');
     absenceDetailsDiv.className = 'absence-details';
@@ -1458,6 +1546,9 @@ function createAttendanceListItem(student, sessionDisplayNumberMap) {
         } else if (status === 'absent') {
             attendanceToggleBtn.textContent = 'غایب';
             attendanceToggleBtn.className = 'attendance-status-btn absent active';
+        } else if (status === 'late') {
+            attendanceToggleBtn.textContent = 'تاخیر';
+            attendanceToggleBtn.className = 'attendance-status-btn late active';
         } else {
             // AI_COMMENT: Default/unknown state — neutral appearance
             attendanceToggleBtn.textContent = 'حضور؟';
@@ -1470,19 +1561,49 @@ function createAttendanceListItem(student, sessionDisplayNumberMap) {
     attendanceToggleBtn.addEventListener('click', (e) => {
         if (attLongPress) { e.stopPropagation(); return; } // Block if long press occurred
 
-        const oldStatus = selectedSession.studentRecords[student.identity.studentId]?.attendance || 'unknown';
-        // Cycle through 3 states: unknown → present → absent → unknown
+        const studentId = student.identity.studentId;
+        const oldStatus = selectedSession.studentRecords[studentId]?.attendance || 'unknown';
+
+        // Changing away from 'late' prompts confirmation and clears lateness data -> switches to 'present'
+        if (oldStatus === 'late') {
+            const lateInfo = selectedSession.studentRecords[studentId]?.lateness;
+            const displayNumber = sessionDisplayNumberMap.get(selectedSession.sessionNumber);
+            const sessionText = displayNumber !== undefined
+                ? `جلسه ${displayNumber.toLocaleString('fa-IR')}`
+                : 'این جلسه';
+            const minutesText = lateInfo?.minutes
+                ? `${lateInfo.minutes.toLocaleString('fa-IR')} دقیقه تأخیر`
+                : 'تأخیر ثبت‌شده';
+            const sourceText = lateInfo?.source === 'auto' ? 'ثبت خودکار' : 'ثبت دستی';
+
+            showCustomConfirm(
+                `با تغییر وضعیت «${student.identity.name}» از «تاخیر» به «حاضر»، اطلاعات تأخیر زیر حذف می‌شود:\n• ${sessionText}: ${minutesText} (${sourceText})\n\nآیا مطمئن هستید؟`,
+                () => {
+                    selectedSession.clearLateness(studentId, 'present');
+                    saveData();
+                    updateButtonUI('present');
+                    renderStudentAbsenceInfo(student, sessionDisplayNumberMap, absenceSpan, absenceDetailsDiv, noAbsenceStarSpan);
+                    renderStudentStatsList();
+                    renderAbsenteesSummary();
+                    showBottomUpNotification('✅ تأخیر حذف شد و وضعیت به «حاضر» تغییر یافت.');
+                },
+                { confirmText: 'بله، حذف کن', cancelText: 'انصراف', confirmClass: 'btn-warning' }
+            );
+            return;
+        }
+
+        // Cycle through 3 states only: unknown → present → absent → unknown ('late' is never entered via cycling)
         const cycleMap = { 'unknown': 'present', 'present': 'absent', 'absent': 'unknown' };
         const newStatus = cycleMap[oldStatus] ?? 'unknown';
 
-        selectedSession.setAttendance(student.identity.studentId, newStatus);
+        selectedSession.setAttendance(studentId, newStatus);
         if (newStatus === 'absent') {
-            selectedSession.studentRecords[student.identity.studentId].hadIssue = false;
+            selectedSession.studentRecords[studentId].hadIssue = false;
         }
         saveData();
 
         updateButtonUI(newStatus);
-        renderStudentAbsenceInfo(student, sessionDisplayNumberMap, absenceSpan, absenceDetailsDiv);
+        renderStudentAbsenceInfo(student, sessionDisplayNumberMap, absenceSpan, absenceDetailsDiv, noAbsenceStarSpan);
         renderStudentStatsList();
         renderAbsenteesSummary();
     });
@@ -1491,18 +1612,24 @@ function createAttendanceListItem(student, sessionDisplayNumberMap) {
     setupLongPress(attendanceToggleBtn, () => {
         attLongPress = true;
 
-        // Cycle bulk action through 3 states: unknown → present → absent → unknown
+        // Cycle bulk action through 3 states: unknown → present → absent → unknown (skips 'late')
         const cycleMap = { 'unknown': 'present', 'present': 'absent', 'absent': 'unknown' };
-        const targetStatus = cycleMap[currentStatus] ?? 'unknown';
+        const liveStatus = selectedSession.studentRecords[student.identity.studentId]?.attendance || 'unknown';
+        const targetStatus = cycleMap[liveStatus] ?? 'unknown';
         const targetLabel = targetStatus === 'present' ? 'حاضر' : targetStatus === 'absent' ? 'غایب' : '؟ (نامشخص)';
 
         showCustomConfirm(
             `آیا مطمئن هستید که می‌خواهید وضعیت حضور تمام دانش‌آموزان را به «${targetLabel}» تغییر دهید؟`,
             () => {
                 getActiveItems(currentClassroom.students).forEach(s => {
-                    selectedSession.setAttendance(s.identity.studentId, targetStatus);
+                    const sId = s.identity.studentId;
+                    if (selectedSession.studentRecords[sId]?.attendance === 'late') {
+                        selectedSession.clearLateness(sId, targetStatus);
+                    } else {
+                        selectedSession.setAttendance(sId, targetStatus);
+                    }
                     if (targetStatus === 'absent') {
-                        selectedSession.studentRecords[s.identity.studentId].hadIssue = false;
+                        selectedSession.studentRecords[sId].hadIssue = false;
                     }
                 });
                 saveData();
@@ -1694,16 +1821,22 @@ function createAttendanceListItem(student, sessionDisplayNumberMap) {
     row2.appendChild(homeworkControls);
 
 
-    // --- ROW 3: Info Stats (Absence + Homework) ---
+    // --- ROW 3: Info Stats (Absence & Lateness + Stars/Homework) ---
     const row3 = document.createElement('div');
     row3.className = 'att-row-3';
 
+    const row3Left = document.createElement('div');
+    row3Left.className = 'att-row-3-left';
+
     // Populate initial text
-    renderStudentAbsenceInfo(student, sessionDisplayNumberMap, absenceSpan, absenceDetailsDiv);
+    renderStudentAbsenceInfo(student, sessionDisplayNumberMap, absenceSpan, absenceDetailsDiv, noAbsenceStarSpan);
     renderStudentHomeworkInfo(student, sessionDisplayNumberMap, homeworkInfoSpan, { detailsEl: homeworkDetailsDiv });
 
+    row3Left.appendChild(noAbsenceStarSpan);
+    row3Left.appendChild(homeworkInfoSpan);
+
     row3.appendChild(absenceSpan); // Right side
-    row3.appendChild(homeworkInfoSpan); // Left side
+    row3.appendChild(row3Left); // Left side (no-absence star + homework info)
     row3.appendChild(absenceDetailsDiv); // Full-width expandable row below stats
     row3.appendChild(homeworkDetailsDiv); // Full-width expandable row below stats
 
@@ -1712,8 +1845,9 @@ function createAttendanceListItem(student, sessionDisplayNumberMap) {
     li.appendChild(row2);
     li.appendChild(row3);
 
-    // --- Attach context menu for reporting ---
+    // --- Attach context menu for reporting and lateness ---
     attachUniversalContextMenu(li, () => {
+        const displayNumber = sessionDisplayNumberMap.get(selectedSession.sessionNumber);
         return [
             {
                 label: 'گزارش به مدیریت',
@@ -1721,6 +1855,31 @@ function createAttendanceListItem(student, sessionDisplayNumberMap) {
                 action: () => {
                     // AI_COMMENT: MVP - placeholder report action
                     showReportToAdminModal(student, selectedSession, 'homework_none');
+                }
+            },
+            {
+                label: 'ثبت تأخیر',
+                icon: '⏱️',
+                action: () => {
+                    showLatenessModal({
+                        student,
+                        session: selectedSession,
+                        classroom: currentClassroom,
+                        source: 'manual',
+                        displaySessionNumber: displayNumber,
+                        onRecordLate: (minutes, effectiveSource) => {
+                            selectedSession.setLateness(student.identity.studentId, minutes, effectiveSource);
+                            saveData();
+                            renderAttendancePage();
+                            showBottomUpNotification(`✅ تأخیر ${minutes.toLocaleString('fa-IR')} دقیقه‌ای برای «${student.identity.name}» ثبت شد.`);
+                        },
+                        onClearLate: () => {
+                            selectedSession.clearLateness(student.identity.studentId, 'present');
+                            saveData();
+                            renderAttendancePage();
+                            showBottomUpNotification('✅ تأخیر حذف شد و وضعیت به «حاضر» تغییر یافت.');
+                        }
+                    });
                 }
             }
         ];
@@ -4783,7 +4942,7 @@ function renderAbsenteesSummary() {
     const totalAbsent = absentStudents.length;
     const totalPresent = allActiveStudents.filter(s => {
         const record = selectedSession.studentRecords[s.identity.studentId];
-        return record && record.attendance === 'present';
+        return record && (record.attendance === 'present' || record.attendance === 'late');
     }).length;
 
     const presentEl = document.getElementById('present-count');
@@ -4820,18 +4979,31 @@ function renderAbsenteesSummary() {
         nameTag.textContent = `${student.identity.name} (غیبت: ${totalAbsences})`;
 
         nameTag.addEventListener('click', () => {
-            showCustomConfirm(
-                `آیا وضعیت حضور «${student.identity.name}» به حاضر تغییر کند؟`,
-                () => {
+            const displayNumber = sessionDisplayNumberMap.get(selectedSession.sessionNumber);
+            showLatenessModal({
+                student,
+                session: selectedSession,
+                classroom: currentClassroom,
+                source: 'auto',
+                displaySessionNumber: displayNumber,
+                onRecordLate: (minutes) => {
+                    nameTag.classList.add('fading-out');
+                    setTimeout(() => {
+                        selectedSession.setLateness(student.identity.studentId, minutes, 'auto');
+                        saveData();
+                        renderAttendancePage();
+                        showBottomUpNotification(`✅ تأخیر ${minutes.toLocaleString('fa-IR')} دقیقه‌ای برای «${student.identity.name}» ثبت شد.`);
+                    }, 200);
+                },
+                onMarkPresentOnly: () => {
                     nameTag.classList.add('fading-out');
                     setTimeout(() => {
                         selectedSession.setAttendance(student.identity.studentId, 'present');
                         saveData();
                         renderAttendancePage();
                     }, 200);
-                },
-                { confirmText: 'تأیید', cancelText: 'انصراف', confirmClass: 'btn-success' }
-            );
+                }
+            });
         });
         summaryList.appendChild(nameTag);
     });

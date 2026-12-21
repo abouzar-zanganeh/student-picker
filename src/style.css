@@ -1078,6 +1078,184 @@ button:disabled:hover {
     background-color: rgba(217, 83, 79, 0.12);
 }
 
+.absence-session-chip.lateness-chip {
+    color: #b45309;
+    border-color: #e67e22;
+    background-color: rgba(230, 126, 34, 0.12);
+}
+
+.att-row-3-left {
+    display: inline-flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.no-absence-star {
+    font-size: 12px;
+    color: var(--color-text-muted);
+    white-space: nowrap;
+}
+
+.absence-static-summary {
+    display: inline-flex;
+    align-items: center;
+    font-size: 12px;
+    color: var(--color-text-muted);
+    white-space: nowrap;
+}
+
+.absence-detail-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    flex-basis: 100%;
+}
+
+.lateness-detail-section {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    flex-basis: 100%;
+}
+
+.lateness-toggle-btn {
+    align-self: flex-start;
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    padding: 3px 9px;
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    color: #b45309;
+    background-color: rgba(230, 126, 34, 0.1);
+    border: 1px solid rgba(230, 126, 34, 0.45);
+    border-radius: 8px;
+    cursor: pointer;
+    line-height: 1.4;
+    transition: background-color 0.15s ease, border-color 0.15s ease;
+    -webkit-tap-highlight-color: transparent;
+}
+
+.lateness-toggle-btn:hover,
+.lateness-toggle-btn.open {
+    background-color: rgba(230, 126, 34, 0.18);
+    border-color: #e67e22;
+}
+
+.lateness-toggle-btn.open .absence-caret {
+    transform: rotate(180deg);
+}
+
+.lateness-sessions-list {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    padding-inline-start: 4px;
+}
+
+.lateness-sessions-list[hidden] {
+    display: none;
+}
+
+/* Lateness Modal */
+.lateness-modal-content {
+    max-width: 420px;
+}
+
+.lateness-modal-ref {
+    font-size: 12px;
+    color: var(--color-text-muted);
+    margin-top: -6px;
+    margin-bottom: 12px;
+}
+
+.lateness-input-group {
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    margin: 12px 0 16px;
+    text-align: right;
+}
+
+.lateness-input-group label {
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--color-text-dark);
+}
+
+.lateness-input-row {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+#lateness-minutes-input {
+    width: 110px;
+    padding: 8px 10px;
+    border-radius: var(--border-radius-main);
+    border: 1px solid var(--color-border);
+    font-family: var(--font-family-main);
+    font-size: 16px;
+    font-weight: 700;
+    text-align: center;
+    background-color: var(--color-surface);
+    color: var(--color-text-dark);
+}
+
+.lateness-max-hint {
+    font-size: 12px;
+    color: var(--color-text-muted);
+}
+
+.lateness-presets {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.lateness-preset-chip {
+    padding: 5px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--color-border);
+    background-color: var(--color-surface-secondary);
+    color: var(--color-text-dark);
+    font-family: inherit;
+    font-size: 12px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease, color 0.15s ease;
+}
+
+.lateness-preset-chip:hover {
+    border-color: #e67e22;
+}
+
+.lateness-preset-chip.active {
+    background-color: #e67e22;
+    border-color: #ca6f1e;
+    color: #fff;
+}
+
+.lateness-error-msg {
+    margin: 0;
+    font-size: 12px;
+    color: var(--color-strong-warning);
+    font-weight: 600;
+}
+
+.lateness-modal-actions {
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.lateness-modal-actions button {
+    flex: 1 1 auto;
+    min-width: 96px;
+}
+
 /* Ensure buttons are touch-friendly sized */
 .attendance-status-btn {
     width: 80px;
@@ -1111,6 +1289,12 @@ button:disabled:hover {
     background-color: var(--color-warning);
     border-color: var(--color-warning-hover);
     color: var(--color-text-dark);
+}
+
+.attendance-status-btn.late.active {
+    background-color: #e67e22;
+    border-color: #ca6f1e;
+    color: #fff;
 }
 
 .attendance-status-btn.unknown.active {

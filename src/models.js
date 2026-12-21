@@ -286,6 +286,7 @@ export class Session {
                 hadIssue: false,
                 wasOutOfClass: false,
                 performanceRatings: {}, // Stores the rating for this session per category: { "Grammar": "good" }
+                lateness: null, // { minutes: number, recordedAt: string, source: 'auto' | 'manual' }
 
             };
         }
@@ -294,6 +295,25 @@ export class Session {
     setAttendance(studentId, status) {
         this.initializeStudentRecord(studentId);
         this.studentRecords[studentId].attendance = status;
+    }
+
+    setLateness(studentId, minutes, source = 'manual') {
+        this.initializeStudentRecord(studentId);
+        const normalizedMinutes = Math.round(Number(minutes));
+        this.studentRecords[studentId].lateness = {
+            minutes: normalizedMinutes,
+            recordedAt: new Date().toISOString(),
+            source
+        };
+        this.studentRecords[studentId].attendance = 'late';
+    }
+
+    clearLateness(studentId, nextStatus = 'present') {
+        this.initializeStudentRecord(studentId);
+        this.studentRecords[studentId].lateness = null;
+        if (nextStatus) {
+            this.studentRecords[studentId].attendance = nextStatus;
+        }
     }
 
     setHomeworkStatus(studentId, status) {

@@ -16,10 +16,127 @@ export function getPresentStudents() {
 
     const presentStudents = getActiveItems(currentClassroom.students).filter(student => {
         const record = selectedSession.studentRecords[student.identity.studentId];
-        return record && record.attendance === 'present';
+        return record && (record.attendance === 'present' || record.attendance === 'late');
     });
 
     return presentStudents;
+}
+
+/**
+ * Converts Persian/Arabic numerals in a string to ASCII English digits.
+ * @param {string|number} value
+ * @returns {string}
+ */
+export function normalizeDigitsToEnglish(value) {
+    if (value === null || value === undefined) return '';
+    return String(value)
+        .replace(/[۰-۹]/g, d => String(d.charCodeAt(0) - 0x06F0))
+        .replace(/[٠-٩]/g, d => String(d.charCodeAt(0) - 0x0660));
+}
+
+/**
+ * Parses an "HH:MM" time string into minutes since midnight.
+ * @param {string|null} timeStr
+ * @returns {number|null}
+ */
+function parseTimeToMinutes(timeStr) {
+    if (typeof timeStr !== 'string') return null;
+    const match = timeStr.trim().match(/^(\d{1,2}):(\d{2})$/);
+    if (!match) return null;
+    const hours = Number(match[1]);
+    const minutes = Number(match[2]);
+    if (hours < 0 || hours > 23 || minutes < 0 || minutes > 59) return null;
+    return hours * 60 + minutes;
+}
+
+/**
+ * Returns the class length in minutes from schedule times, falling back to 90 minutes.
+ * @param {Object} classroom
+ * @returns {number}
+ */
+export function getClassLengthMinutes(classroom) {
+    const startMins = parseTimeToMinutes(classroom?.info?.scheduleStartTime);
+    const endMins = parseTimeToMinutes(classroom?.info?.scheduleEndTime);
+    if (startMins !== null && endMins !== null && endMins > startMins) {
+        return endMins - startMins;
+    }
+    return 90;
+}
+
+/**
+ * Calculates auto-detected lateness minutes using classroom.info.scheduleStartTime.
+ * Returns minutes: null whenever auto-detection is not applicable (missing start time,
+ * finished/cancelled session, different calendar day, early arrival, or beyond class length).
+ * @param {Object} classroom
+ * @param {Object} session
+ * @param {Date} [now]
+ * @returns {{ minutes: number|null, maxMinutes: number, referenceTime: string|null }}
+ */
+export function calculateAutoLatenessMinutes(classroom, session, now = new Date()) {
+    const maxMinutes = getClassLengthMinutes(classroom);
+    const referenceTime = classroom?.info?.scheduleStartTime || null;
+    const startMins = parseTimeToMinutes(referenceTime);
+
+    if (startMins === null || !session || session.isFinished || session.isCancelled) {
+        return { minutes: null, maxMinutes, referenceTime };
+    }
+
+    const sessionDate = session.startTime instanceof Date ? session.startTime : new Date(session.startTime);
+    if (Number.isNaN(sessionDate.getTime()) || sessionDate.toDateString() !== now.toDateString()) {
+        return { minutes: null, maxMinutes, referenceTime };
+    }
+
+    const scheduledStart = new Date(now);
+    scheduledStart.setHours(Math.floor(startMins / 60), startMins % 60, 0, 0);
+
+    const diffMinutes = Math.floor((now.getTime() - scheduledStart.getTime()) / 60000);
+    if (diffMinutes < 1 || diffMinutes > maxMinutes) {
+        return { minutes: null, maxMinutes, referenceTime };
+    }
+
+    return { minutes: diffMinutes, maxMinutes, referenceTime };
+}
+
+/**
+ * Aggregates cumulative lateness records dynamically from non-deleted, non-cancelled sessions.
+ * @param {Object} student
+ * @param {Object} classroom
+ * @param {Map<number, number>} [sessionDisplayNumberMap]
+ * @returns {{ count: number, totalMinutes: number, entries: Array<{ sessionNumber: number, displayNumber?: number, minutes: number, source: string }> }}
+ */
+export function getStudentLatenessSummary(student, classroom, sessionDisplayNumberMap = null) {
+    const empty = { count: 0, totalMinutes: 0, entries: [] };
+    if (!student || !classroom || !Array.isArray(classroom.sessions)) return empty;
+
+    const studentId = student.identity.studentId;
+    const entries = [];
+
+    classroom.sessions.forEach(session => {
+        if (session.isDeleted || session.isCancelled) return;
+        const record = session.studentRecords?.[studentId];
+        const lateMinutes = record?.lateness?.minutes;
+        if (!record || record.attendance !== 'late' || typeof lateMinutes !== 'number' || lateMinutes <= 0) {
+            return;
+        }
+        const displayNumber = sessionDisplayNumberMap ? sessionDisplayNumberMap.get(session.sessionNumber) : undefined;
+        if (sessionDisplayNumberMap && displayNumber === undefined) return;
+
+        entries.push({
+            sessionNumber: session.sessionNumber,
+            displayNumber,
+            minutes: lateMinutes,
+            source: record.lateness.source || 'manual'
+        });
+    });
+
+    entries.sort((a, b) => a.sessionNumber - b.sessionNumber);
+    const totalMinutes = entries.reduce((sum, entry) => sum + entry.minutes, 0);
+
+    return {
+        count: entries.length,
+        totalMinutes,
+        entries
+    };
 }
 
 /**

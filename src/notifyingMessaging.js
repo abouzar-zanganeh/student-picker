@@ -10,12 +10,13 @@ import * as state from "./state";
 import { setActiveModal } from './state.js';
 
 import {
-    confirmModalCancelBtn, confirmModalConfirmBtn, confirmModalMessage, openModal,
+    confirmModalCancelBtn, confirmModalConfirmBtn, confirmModalMessage, openModal, closeActiveModal,
     secureConfirmCode, secureConfirmConfirmBtn, secureConfirmInput,
     secureConfirmMessage, showPage, undoMessage, undoToast
 } from "./ui";
 
 import { settingsPage } from './ui.js'
+import { calculateAutoLatenessMinutes, getClassLengthMinutes, normalizeDigitsToEnglish } from './classroomUtils.js';
 
 export function showUndoToast(message) {
 
@@ -595,4 +596,207 @@ export function showReportSentConfirmation(onConfirm, onCancel) {
             }
         );
     }, 2000);
+}
+
+/**
+ * Shared modal for recording, editing, or clearing student lateness.
+ * Used by both automatic detection (Absentees Summary box) and manual submission (context menu).
+ * @param {Object} params
+ * @param {Object} params.student
+ * @param {Object} params.session
+ * @param {Object} params.classroom
+ * @param {'auto'|'manual'} [params.source='manual']
+ * @param {number|string|null} [params.displaySessionNumber=null]
+ * @param {Function} [params.onRecordLate] - Called with (minutes, effectiveSource)
+ * @param {Function} [params.onMarkPresentOnly] - Called in auto mode when teacher marks present without lateness
+ * @param {Function} [params.onClearLate] - Called when teacher removes an existing lateness entry
+ * @param {Function} [params.onCancel]
+ */
+export function showLatenessModal({
+    student,
+    session,
+    classroom,
+    source = 'manual',
+    displaySessionNumber = null,
+    onRecordLate = null,
+    onMarkPresentOnly = null,
+    onClearLate = null,
+    onCancel = null
+}) {
+    const modal = document.getElementById('lateness-modal');
+    if (!modal || !student || !session || !classroom) {
+        console.error('lateness-modal or required parameters missing');
+        return;
+    }
+
+    const titleEl = document.getElementById('lateness-modal-title');
+    const messageEl = document.getElementById('lateness-modal-message');
+    const refEl = document.getElementById('lateness-modal-ref');
+    const inputEl = document.getElementById('lateness-minutes-input');
+    const maxHintEl = document.getElementById('lateness-max-hint');
+    const presetsEl = document.getElementById('lateness-presets');
+    const errorEl = document.getElementById('lateness-error-msg');
+    const cancelBtn = document.getElementById('lateness-cancel-btn');
+    const clearBtn = document.getElementById('lateness-clear-btn');
+    const presentOnlyBtn = document.getElementById('lateness-present-only-btn');
+    const confirmBtn = document.getElementById('lateness-confirm-btn');
+
+    const studentId = student.identity.studentId;
+    const existingRecord = session.studentRecords?.[studentId];
+    const existingLateness = (existingRecord?.attendance === 'late' && existingRecord?.lateness?.minutes > 0)
+        ? existingRecord.lateness
+        : null;
+
+    const isAutoMode = source === 'auto';
+    const isEditing = !isAutoMode && Boolean(existingLateness);
+    const maxMinutes = getClassLengthMinutes(classroom);
+
+    // Reset error state
+    errorEl.textContent = '';
+    errorEl.hidden = true;
+
+    const sessionLabel = displaySessionNumber !== null && displaySessionNumber !== undefined
+        ? `جلسه ${Number(displaySessionNumber).toLocaleString('fa-IR')}`
+        : 'این جلسه';
+
+    if (isAutoMode) {
+        const autoCalc = calculateAutoLatenessMinutes(classroom, session);
+        titleEl.textContent = 'تغییر وضعیت از غایب';
+        messageEl.textContent = `وضعیت حضور «${student.identity.name}» از غایب تغییر می‌کند. در صورت تأخیر، مدت آن را تأیید یا اصلاح کنید:`;
+
+        if (autoCalc.referenceTime) {
+            const refTimeFa = autoCalc.referenceTime.replace(/\d/g, d => '۰۱۲۳۴۵۶۷۸۹'[Number(d)]);
+            if (autoCalc.minutes !== null) {
+                refEl.textContent = `محاسبه‌شده بر اساس ساعت شروع کلاس (${refTimeFa})`;
+            } else {
+                refEl.textContent = `ساعت شروع کلاس: ${refTimeFa} (لطفاً در صورت نیاز دستی وارد کنید)`;
+            }
+            refEl.hidden = false;
+        } else {
+            refEl.textContent = '';
+            refEl.hidden = true;
+        }
+
+        inputEl.value = autoCalc.minutes !== null ? String(autoCalc.minutes) : '';
+        confirmBtn.textContent = 'ثبت تأخیر';
+        presentOnlyBtn.hidden = false;
+        clearBtn.hidden = true;
+    } else if (isEditing) {
+        titleEl.textContent = 'ویرایش تأخیر';
+        messageEl.textContent = `مدت تأخیر «${student.identity.name}» در ${sessionLabel}:`;
+        refEl.textContent = '';
+        refEl.hidden = true;
+        inputEl.value = String(existingLateness.minutes);
+        confirmBtn.textContent = 'ذخیره تغییرات';
+        presentOnlyBtn.hidden = true;
+        clearBtn.hidden = false;
+    } else {
+        titleEl.textContent = 'ثبت تأخیر';
+        messageEl.textContent = `مدت تأخیر «${student.identity.name}» در ${sessionLabel} را وارد کنید:`;
+        refEl.textContent = '';
+        refEl.hidden = true;
+        inputEl.value = '';
+        confirmBtn.textContent = 'ثبت تأخیر';
+        presentOnlyBtn.hidden = true;
+        clearBtn.hidden = true;
+    }
+
+    maxHintEl.textContent = `حداکثر ${maxMinutes.toLocaleString('fa-IR')} دقیقه`;
+
+    // Render quick-preset chips within class length cap
+    const defaultPresets = [5, 10, 15, 20, 30, 45];
+    presetsEl.innerHTML = '';
+    const availablePresets = defaultPresets.filter(m => m <= maxMinutes);
+
+    const updateActivePreset = () => {
+        const currentVal = Number(normalizeDigitsToEnglish(inputEl.value).trim());
+        presetsEl.querySelectorAll('.lateness-preset-chip').forEach(chip => {
+            chip.classList.toggle('active', Number(chip.dataset.minutes) === currentVal);
+        });
+    };
+
+    availablePresets.forEach(mins => {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'lateness-preset-chip';
+        chip.dataset.minutes = String(mins);
+        chip.textContent = `${mins.toLocaleString('fa-IR')} د`;
+        chip.addEventListener('click', () => {
+            inputEl.value = String(mins);
+            errorEl.hidden = true;
+            updateActivePreset();
+        });
+        presetsEl.appendChild(chip);
+    });
+    updateActivePreset();
+
+    const showValidationError = (msg) => {
+        errorEl.textContent = msg;
+        errorEl.hidden = false;
+        inputEl.focus();
+    };
+
+    const handleConfirm = () => {
+        const normalized = normalizeDigitsToEnglish(inputEl.value).trim();
+        if (!normalized || !/^\d+$/.test(normalized)) {
+            showValidationError(`لطفاً عددی صحیح بین ۱ تا ${maxMinutes.toLocaleString('fa-IR')} دقیقه وارد کنید.`);
+            return;
+        }
+        const parsed = Number(normalized);
+        if (parsed < 1 || parsed > maxMinutes) {
+            showValidationError(`مدت تأخیر باید بین ۱ تا ${maxMinutes.toLocaleString('fa-IR')} دقیقه باشد.`);
+            return;
+        }
+
+        const effectiveSource = isEditing ? (existingLateness.source || 'manual') : source;
+        closeActiveModal(() => {
+            if (typeof onRecordLate === 'function') {
+                onRecordLate(parsed, effectiveSource);
+            }
+        });
+    };
+
+    inputEl.oninput = () => {
+        errorEl.hidden = true;
+        updateActivePreset();
+    };
+
+    inputEl.onkeydown = (e) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            handleConfirm();
+        }
+    };
+
+    confirmBtn.onclick = handleConfirm;
+
+    presentOnlyBtn.onclick = () => {
+        closeActiveModal(() => {
+            if (typeof onMarkPresentOnly === 'function') {
+                onMarkPresentOnly();
+            }
+        });
+    };
+
+    clearBtn.onclick = () => {
+        closeActiveModal(() => {
+            if (typeof onClearLate === 'function') {
+                onClearLate();
+            }
+        });
+    };
+
+    cancelBtn.onclick = () => {
+        closeActiveModal(() => {
+            if (typeof onCancel === 'function') {
+                onCancel();
+            }
+        });
+    };
+
+    openModal('lateness-modal');
+    setTimeout(() => {
+        inputEl.focus();
+        inputEl.select();
+    }, 100);
 }

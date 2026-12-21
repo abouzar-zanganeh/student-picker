@@ -675,6 +675,32 @@
         </div>
     </div>
 
+    <div id="lateness-modal" class="modal-overlay">
+        <div class="modal-content lateness-modal-content">
+            <h3 id="lateness-modal-title">ثبت تأخیر</h3>
+            <p id="lateness-modal-message"></p>
+            <p id="lateness-modal-ref" class="lateness-modal-ref" hidden></p>
+
+            <div class="lateness-input-group">
+                <label for="lateness-minutes-input">مدت تأخیر (دقیقه):</label>
+                <div class="lateness-input-row">
+                    <input id="lateness-minutes-input" type="text" inputmode="numeric" autocomplete="off"
+                        placeholder="مثلاً ۱۵" />
+                    <span id="lateness-max-hint" class="lateness-max-hint"></span>
+                </div>
+                <div id="lateness-presets" class="lateness-presets"></div>
+                <p id="lateness-error-msg" class="lateness-error-msg" hidden></p>
+            </div>
+
+            <div class="modal-actions lateness-modal-actions">
+                <button id="lateness-cancel-btn" type="button" class="btn-secondary">انصراف</button>
+                <button id="lateness-clear-btn" type="button" class="btn-warning" hidden>حذف تأخیر</button>
+                <button id="lateness-present-only-btn" type="button" class="btn-success" hidden>فقط حاضر (بدون تأخیر)</button>
+                <button id="lateness-confirm-btn" type="button" class="btn-primary">ثبت تأخیر</button>
+            </div>
+        </div>
+    </div>
+
 
     <script type="module" src="/src/main.js"></script>
 

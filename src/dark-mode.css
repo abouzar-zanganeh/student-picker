@@ -251,6 +251,57 @@ body.dark-mode .absence-session-chip.none-homework {
     background-color: rgba(239, 83, 80, 0.18);
 }
 
+body.dark-mode .absence-session-chip.lateness-chip {
+    color: #f5b041;
+    border-color: #e67e22;
+    background-color: rgba(230, 126, 34, 0.2);
+}
+
+body.dark-mode .no-absence-star,
+body.dark-mode .absence-static-summary,
+body.dark-mode .lateness-modal-ref,
+body.dark-mode .lateness-max-hint {
+    color: #b0b0b0;
+}
+
+body.dark-mode .lateness-toggle-btn {
+    color: #f8c471;
+    background-color: rgba(230, 126, 34, 0.16);
+    border-color: rgba(243, 156, 18, 0.5);
+}
+
+body.dark-mode .lateness-toggle-btn:hover,
+body.dark-mode .lateness-toggle-btn.open {
+    background-color: rgba(230, 126, 34, 0.28);
+    border-color: #f39c12;
+}
+
+body.dark-mode .lateness-input-group label {
+    color: #e6e6e6;
+}
+
+body.dark-mode #lateness-minutes-input {
+    background-color: #0f1a2e;
+    border-color: var(--color-border);
+    color: #e6e6e6;
+}
+
+body.dark-mode .lateness-preset-chip {
+    background-color: #25334d;
+    border-color: #3b4d70;
+    color: #e6e6e6;
+}
+
+body.dark-mode .lateness-preset-chip:hover {
+    border-color: #f39c12;
+}
+
+body.dark-mode .lateness-preset-chip.active {
+    background-color: #d35400;
+    border-color: #f39c12;
+    color: #ffffff;
+}
+
 body.dark-mode .unmarked-students-list-box {
     background-color: rgba(255, 183, 77, 0.12);
     border-color: var(--color-warning);
@@ -977,6 +1028,12 @@ body.dark-mode #column-select-dropdown {
 
 body.dark-mode .attendance-status-btn.absent.active {
     color: #9c0606;
+}
+
+body.dark-mode .attendance-status-btn.late.active {
+    background-color: #d35400;
+    border-color: #f39c12;
+    color: #ffffff;
 }
 
 /* Fix for selector tab search field in dark mode - match main page style */
