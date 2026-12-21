@@ -61,8 +61,14 @@ export function generatePrintableReport(classroom, selectedColumns, sortMode = '
             else if (col.id === 'exit_count') cellValue = student.statusCounters.outOfClassCount || 0;
             else if (col.id === 'missed_chances') cellValue = student.statusCounters.missedChances;
             else if (col.id === 'issues') cellValue = Object.values(student.categoryIssues || {}).reduce((a, b) => a + b, 0);
-            else if (col.id === 'avg_score') cellValue = student.getOverallAverageScore() || '-';
-            else if (col.id === 'final_score') cellValue = classroom.calculateFinalStudentScore(student) || '-';
+            else if (col.id === 'avg_score') {
+                const avgScore = student.getOverallAverageScore(classroom?.categories || []);
+                cellValue = avgScore ?? '-';
+            }
+            else if (col.id === 'final_score') {
+                const finalScore = classroom.calculateFinalStudentScore(student);
+                cellValue = finalScore ?? '-';
+            }
             else if (col.type === 'category') {
                 cellValue = student.categoryCounts[col.id] || 0;
             }
