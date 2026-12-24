@@ -6,6 +6,61 @@
    Category) and their specific business logic.
    ========================================================================== */
 
+export const DEFAULT_BEHAVIOR_SETTINGS = {
+    defaultPositive: 1,
+    defaultNegative: 1,
+    impactTarget: 'average', // 'average' | 'final' | 'none' | 'category:<categoryId>'
+    decimalPlaces: 2
+};
+
+export function clampScore(value, min = 0, max = 100) {
+    if (!Number.isFinite(value)) return min;
+    return Math.min(max, Math.max(min, value));
+}
+
+export function roundToDecimals(value, decimalPlaces = 2) {
+    if (!Number.isFinite(value)) return 0;
+    const places = Math.max(0, Math.min(6, Number.isInteger(decimalPlaces) ? decimalPlaces : 2));
+    const factor = Math.pow(10, places);
+    return Math.round((value + Number.EPSILON) * factor) / factor;
+}
+
+export function formatDecimalNumber(value, decimalPlaces = 2) {
+    if (!Number.isFinite(value)) return '0';
+    const rounded = roundToDecimals(value, decimalPlaces);
+    // Avoid "-0" and strip unnecessary trailing zeros
+    const normalized = Object.is(rounded, -0) ? 0 : rounded;
+    return normalized.toString();
+}
+
+export function normalizeBehaviorSettings(raw = null) {
+    const src = raw && typeof raw === 'object' ? raw : {};
+    const parsedDecimals = Number(src.decimalPlaces);
+    const decimalPlaces = Number.isInteger(parsedDecimals)
+        ? Math.max(0, Math.min(6, parsedDecimals))
+        : DEFAULT_BEHAVIOR_SETTINGS.decimalPlaces;
+
+    const rawPos = Number(src.defaultPositive);
+    const rawNeg = Number(src.defaultNegative);
+    const defaultPositive = Number.isFinite(rawPos) && rawPos > 0
+        ? roundToDecimals(rawPos, decimalPlaces)
+        : DEFAULT_BEHAVIOR_SETTINGS.defaultPositive;
+    const defaultNegative = Number.isFinite(rawNeg) && rawNeg > 0
+        ? roundToDecimals(rawNeg, decimalPlaces)
+        : DEFAULT_BEHAVIOR_SETTINGS.defaultNegative;
+
+    const impactTarget = typeof src.impactTarget === 'string' && src.impactTarget.trim()
+        ? src.impactTarget.trim()
+        : DEFAULT_BEHAVIOR_SETTINGS.impactTarget;
+
+    return {
+        defaultPositive,
+        defaultNegative,
+        impactTarget,
+        decimalPlaces
+    };
+}
+
 export const EDUCATIONAL_SYSTEMS = {
     ili: {
         id: 'ili',
@@ -148,7 +203,7 @@ export class Student {
         this.logs = {
             parentContacts: [],
             scores: {},
-            discipline: {}, // stores positives and negatives objects
+            discipline: { entries: [] }, // stores positive and negative behavior entries
             sessionHistory: {},
         };
         this.profile = {
@@ -178,8 +233,122 @@ export class Student {
         this.profile.notes.push(newNote);
     }
 
-    getOverallAverageScore(categories = []) {
-        // AI_COMMENT: We now use weights. If no weights are provided (fallback), we treat them as 1.
+    ensureDisciplineLog() {
+        if (!this.logs) {
+            this.logs = { parentContacts: [], scores: {}, discipline: { entries: [] }, sessionHistory: {} };
+        }
+        if (!this.logs.discipline || typeof this.logs.discipline !== 'object') {
+            this.logs.discipline = { entries: [] };
+        }
+        if (!Array.isArray(this.logs.discipline.entries)) {
+            this.logs.discipline.entries = [];
+        }
+        return this.logs.discipline;
+    }
+
+    addBehaviorEntry({ type, points, comment = '', sessionNumber = null, source = 'profile' }) {
+        const discipline = this.ensureDisciplineLog();
+        const entry = new BehaviorEntry({ type, points, comment, sessionNumber, source });
+        discipline.entries.push(entry);
+        return entry;
+    }
+
+    updateBehaviorEntry(entryId, { type, points, comment }) {
+        const discipline = this.ensureDisciplineLog();
+        const entry = discipline.entries.find(e => e.id === entryId);
+        if (!entry) return null;
+        if (type === 'positive' || type === 'negative') {
+            entry.type = type;
+        }
+        if (points !== undefined) {
+            const parsedPoints = Number(points);
+            if (Number.isFinite(parsedPoints) && parsedPoints > 0) {
+                entry.points = parsedPoints;
+            }
+        }
+        if (comment !== undefined) {
+            entry.comment = String(comment).trim();
+        }
+        entry.updatedAt = new Date().toISOString();
+        return entry;
+    }
+
+    getActiveBehaviorEntries() {
+        const discipline = this.ensureDisciplineLog();
+        return discipline.entries
+            .filter(entry => entry && !entry.isDeleted)
+            .sort((a, b) => new Date(b.timestamp) - new Date(a.timestamp));
+    }
+
+    getBehaviorSummary(decimalPlaces = 2) {
+        const entries = this.getActiveBehaviorEntries();
+        let positiveCount = 0;
+        let negativeCount = 0;
+        let positiveSum = 0;
+        let negativeSum = 0;
+
+        entries.forEach(entry => {
+            const pts = Number(entry.points);
+            if (!Number.isFinite(pts) || pts <= 0) return;
+            if (entry.type === 'positive') {
+                positiveCount++;
+                positiveSum += pts;
+            } else if (entry.type === 'negative') {
+                negativeCount++;
+                negativeSum += pts;
+            }
+        });
+
+        const roundedPosSum = roundToDecimals(positiveSum, decimalPlaces);
+        const roundedNegSum = roundToDecimals(negativeSum, decimalPlaces);
+        const netPoints = roundToDecimals(positiveSum - negativeSum, decimalPlaces);
+
+        return {
+            positiveCount,
+            negativeCount,
+            totalCount: positiveCount + negativeCount,
+            positiveSum: roundedPosSum,
+            negativeSum: roundedNegSum,
+            netPoints
+        };
+    }
+
+    getRawOverallAverageScore(categories = [], decimalPlaces = 1) {
+        let totalWeightedScore = 0;
+        let totalWeight = 0;
+        let hasAnyScore = false;
+
+        for (const skillKey in this.logs.scores) {
+            const scores = this.logs.scores[skillKey].filter(s => !s.isDeleted);
+            if (scores.length === 0) continue;
+
+            hasAnyScore = true;
+
+            const categoryMatch = categories.find(c => !c.isDeleted && c.name.toLowerCase() === skillKey);
+            const weight = (categoryMatch && categoryMatch.isGradedCategory) ? (categoryMatch.weight || 1) : 0;
+
+            if (weight === 0) continue;
+
+            const categoryAvg = scores.reduce((sum, s) => sum + s.value, 0) / scores.length;
+            totalWeightedScore += (categoryAvg * weight);
+            totalWeight += weight;
+        }
+
+        if (!hasAnyScore || totalWeight === 0) {
+            return null;
+        }
+
+        const average = totalWeightedScore / totalWeight;
+        return roundToDecimals(average, Math.max(1, decimalPlaces));
+    }
+
+    getOverallAverageScore(categories = [], behaviorSettings = null) {
+        const normalizedSettings = behaviorSettings ? normalizeBehaviorSettings(behaviorSettings) : null;
+        const decimals = normalizedSettings ? Math.max(1, normalizedSettings.decimalPlaces) : 1;
+        const target = normalizedSettings ? normalizedSettings.impactTarget : 'none';
+        const targetCategoryId = target.startsWith('category:') ? target.slice('category:'.length) : null;
+        const behaviorNet = normalizedSettings ? this.getBehaviorSummary(normalizedSettings.decimalPlaces).netPoints : 0;
+
         let totalWeightedScore = 0;
         let totalWeight = 0;
         let hasAnyScore = false;
@@ -197,7 +366,10 @@ export class Student {
             // If the category is not graded (weight 0), we ignore it in this "Overall Average"
             if (weight === 0) continue;
 
-            const categoryAvg = scores.reduce((sum, s) => sum + s.value, 0) / scores.length;
+            let categoryAvg = scores.reduce((sum, s) => sum + s.value, 0) / scores.length;
+            if (targetCategoryId && categoryMatch && categoryMatch.id === targetCategoryId && !categoryMatch.isDeleted) {
+                categoryAvg = clampScore(categoryAvg + behaviorNet, 0, 100);
+            }
             totalWeightedScore += (categoryAvg * weight);
             totalWeight += weight;
         }
@@ -206,8 +378,30 @@ export class Student {
             return null;
         }
 
-        const average = totalWeightedScore / totalWeight;
+        let average = totalWeightedScore / totalWeight;
+        if (target === 'average' && normalizedSettings) {
+            average = clampScore(average + behaviorNet, 0, 100);
+            return roundToDecimals(average, decimals);
+        }
+        if (targetCategoryId && normalizedSettings) {
+            return roundToDecimals(clampScore(average, 0, 100), decimals);
+        }
+
         return Math.trunc(average * 10) / 10;
+    }
+}
+
+export class BehaviorEntry {
+    constructor({ type = 'positive', points = 1, comment = '', sessionNumber = null, source = 'profile' } = {}) {
+        this.id = `beh_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+        this.type = type === 'negative' ? 'negative' : 'positive';
+        this.points = Number(points) > 0 ? Number(points) : 1;
+        this.comment = String(comment || '').trim();
+        this.sessionNumber = sessionNumber !== undefined ? sessionNumber : null;
+        this.source = source || 'profile';
+        this.timestamp = new Date().toISOString();
+        this.updatedAt = null;
+        this.isDeleted = false;
     }
 }
 
@@ -428,7 +622,8 @@ export class Classroom {
             scheduleDays: info.scheduleDays || [], // 0=Sunday, 1=Monday, ..., 6=Saturday
             scheduleStartTime: info.scheduleStartTime || null,
             scheduleEndTime: info.scheduleEndTime || null,
-            lastReportedAdminId: info.lastReportedAdminId || null
+            lastReportedAdminId: info.lastReportedAdminId || null,
+            behaviorSettings: normalizeBehaviorSettings(info.behaviorSettings)
         };
         this.students = [];
         this.sessions = [];
@@ -502,9 +697,45 @@ export class Classroom {
         return null;
     }
 
-    calculateFinalStudentScore(student) {
+    getBehaviorSettings() {
+        this.info.behaviorSettings = normalizeBehaviorSettings(this.info.behaviorSettings);
+        return this.info.behaviorSettings;
+    }
+
+    getBehaviorTargetLabel() {
+        const settings = this.getBehaviorSettings();
+        const target = settings.impactTarget || 'average';
+        if (target === 'average') return 'میانگین';
+        if (target === 'final') return 'نمره نهایی';
+        if (target === 'none') return 'هیچکدام (فقط ثبت)';
+        if (target.startsWith('category:')) {
+            const catId = target.slice('category:'.length);
+            const cat = this.categories.find(c => c.id === catId && !c.isDeleted);
+            if (cat) return cat.name;
+        }
+        return 'میانگین';
+    }
+
+    getEffectiveBehaviorTarget() {
+        const settings = this.getBehaviorSettings();
+        const target = settings.impactTarget || 'average';
+        if (target === 'final' || target === 'none' || target === 'average') return target;
+        if (target.startsWith('category:')) {
+            const catId = target.slice('category:'.length);
+            const cat = this.categories.find(c => c.id === catId && !c.isDeleted && c.isGradedCategory);
+            if (cat) return target;
+        }
+        return 'average';
+    }
+
+    calculateFinalStudentScore(student, { applyBehavior = true } = {}) {
         const activeGradableCategories = this.categories.filter(c => c.isGradedCategory && !c.isDeleted);
         if (activeGradableCategories.length === 0) return null;
+
+        const settings = this.getBehaviorSettings();
+        const target = applyBehavior ? this.getEffectiveBehaviorTarget() : 'none';
+        const targetCategoryId = target.startsWith('category:') ? target.slice('category:'.length) : null;
+        const behaviorNet = applyBehavior ? student.getBehaviorSummary(settings.decimalPlaces).netPoints : 0;
 
         let totalWeightedScore = 0;
         let totalWeight = 0;
@@ -516,13 +747,23 @@ export class Classroom {
             // Strict Completion Check: If any gradable category has 0 scores, abort calculation.
             if (scores.length === 0) return null;
 
-            const avg = scores.reduce((sum, s) => sum + s.value, 0) / scores.length;
+            let avg = scores.reduce((sum, s) => sum + s.value, 0) / scores.length;
+            if (targetCategoryId && cat.id === targetCategoryId) {
+                avg = clampScore(avg + behaviorNet, 0, 100);
+            }
             totalWeightedScore += (avg * (cat.weight || 1));
             totalWeight += (cat.weight || 1);
         }
 
         if (totalWeight === 0) return null;
-        const finalScore = totalWeightedScore / totalWeight;
+        let finalScore = totalWeightedScore / totalWeight;
+        if (target === 'final') {
+            finalScore = clampScore(finalScore + behaviorNet, 0, 100);
+            return roundToDecimals(finalScore, Math.max(1, settings.decimalPlaces));
+        }
+        if (targetCategoryId) {
+            return roundToDecimals(clampScore(finalScore, 0, 100), Math.max(1, settings.decimalPlaces));
+        }
         return Math.trunc(finalScore * 10) / 10; // Keeping one decimal place
     }
 }

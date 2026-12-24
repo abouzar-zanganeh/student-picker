@@ -347,6 +347,12 @@ export function restoreButtonMainFunction(restoreFileInput) {
 
                 const plainData = JSON.parse(fileContent);
 
+                // Reject class-share files opened in the full backup restore flow
+                if (plainData.metadata && plainData.metadata.type === 'class-share') {
+                    showBottomUpNotification("⚠️ این فایل مربوط به اشتراک کلاس‌هاست. لطفاً از گزینه «اشتراک کلاس‌ها» در منو استفاده کنید.", 4500);
+                    return;
+                }
+
                 // Check if it's the NEW metadata format (but uncompressed)
                 if (plainData.metadata && plainData.data) {
                     // This will handle v2.0 backups that were not Base64
@@ -387,6 +393,10 @@ export function restoreButtonMainFunction(restoreFileInput) {
                     // 2. Find the backup.json file inside
                     const backupFile = unzipped.file("backup.json");
                     if (!backupFile) {
+                        if (unzipped.file("class-share.json")) {
+                            showBottomUpNotification("⚠️ این فایل مربوط به اشتراک کلاس‌هاست. لطفاً از گزینه «اشتراک کلاس‌ها» در منو استفاده کنید.", 4500);
+                            return;
+                        }
                         throw new Error("فایل backup.json در فایل پشتیبان یافت نشد.");
                     }
 

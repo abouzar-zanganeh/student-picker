@@ -43,6 +43,81 @@ export function normalizeDigitsToEnglish(value) {
 }
 
 /**
+ * Parses a positive decimal number accepting Persian/Arabic/English digits
+ * and either '.' or '٫' as decimal separator.
+ * @param {string|number} rawValue
+ * @returns {number|null}
+ */
+export function parseBehaviorPoints(rawValue) {
+    if (rawValue === null || rawValue === undefined) return null;
+    const normalized = normalizeDigitsToEnglish(rawValue)
+        .replace(/[٫,]/g, '.')
+        .trim();
+    if (!normalized || !/^\d+(\.\d+)?$/.test(normalized)) return null;
+    const num = Number(normalized);
+    if (!Number.isFinite(num) || num <= 0) return null;
+    return num;
+}
+
+/**
+ * Builds preset point options centered around the classroom's default value.
+ * @param {number} defaultValue
+ * @param {number} decimalPlaces
+ * @returns {number[]}
+ */
+export function buildBehaviorPresetValues(defaultValue = 1, decimalPlaces = 2) {
+    const places = Math.max(0, Math.min(6, Number.isInteger(decimalPlaces) ? decimalPlaces : 2));
+    const factor = Math.pow(10, places);
+    const round = (v) => Math.round((v + Number.EPSILON) * factor) / factor;
+    const base = Number.isFinite(defaultValue) && defaultValue > 0 ? round(defaultValue) : 1;
+
+    const candidates = [
+        base * 0.5,
+        base,
+        base * 1.5,
+        base * 2,
+        base * 3,
+        base * 5
+    ];
+
+    const seen = new Set();
+    const presets = [];
+    for (const c of candidates) {
+        if (places === 0 && !Number.isInteger(c)) continue;
+        const r = round(c);
+        if (r > 0 && !seen.has(r)) {
+            seen.add(r);
+            presets.push(r);
+        }
+    }
+
+    if (!seen.has(base)) {
+        presets.push(base);
+    }
+
+    return presets.sort((a, b) => a - b);
+}
+
+/**
+ * Formats a concise Persian tooltip showing entry counts, point sums, and net score effect.
+ * @param {{ positiveCount: number, negativeCount: number, positiveSum: number, negativeSum: number, netPoints: number }} summary
+ * @param {string} [targetLabel]
+ * @returns {string}
+ */
+export function formatBehaviorTooltip(summary, targetLabel = 'میانگین') {
+    const netSign = summary.netPoints > 0 ? '+' : '';
+    const lines = [
+        `مثبت: ${summary.positiveCount} مورد (+${summary.positiveSum})`,
+        `منفی: ${summary.negativeCount} مورد (-${summary.negativeSum})`,
+        `خالص: ${netSign}${summary.netPoints}`
+    ];
+    if (targetLabel) {
+        lines.push(`اعمال روی: ${targetLabel}`);
+    }
+    return lines.join('\n');
+}
+
+/**
  * Parses an "HH:MM" time string into minutes since midnight.
  * @param {string|null} timeStr
  * @returns {number|null}

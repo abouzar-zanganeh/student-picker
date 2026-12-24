@@ -1288,3 +1288,56 @@ body.dark-mode #student-stats-table-container {
     background-color: var(--color-background);
     color: var(--color-text-dark);
 }
+
+/* ==========================================================================
+   Class Sharing Modal (Dark Mode)
+   ========================================================================== */
+
+body.dark-mode .class-share-modal-header {
+    border-bottom-color: #2f3b52;
+}
+
+body.dark-mode .class-share-privacy-note {
+    background-color: #162a44;
+    border-color: #2c4c76;
+    color: #cfe4ff;
+}
+
+body.dark-mode .class-share-item,
+body.dark-mode .class-share-preview-card,
+body.dark-mode .class-share-empty {
+    background-color: #1f293d;
+    border-color: #31405c;
+}
+
+body.dark-mode .class-share-item:hover,
+body.dark-mode .class-share-preview-card:hover {
+    border-color: #5ca4ff;
+}
+
+body.dark-mode .class-share-link-btn,
+body.dark-mode .class-share-students-details summary {
+    color: #7db8ff;
+}
+
+body.dark-mode .class-share-preview-summary {
+    background-color: #163020;
+    border-color: #2d5a3b;
+    color: #c3ebc9;
+}
+
+body.dark-mode .class-share-conflict-note {
+    background-color: #332a12;
+    border-color: #6b531b;
+    color: #ffe08a;
+}
+
+body.dark-mode .class-share-students-details {
+    border-top-color: #31405c;
+}
+
+body.dark-mode .class-share-students-preview {
+    background-color: #151c2b;
+    border-color: #2b374e;
+    color: #e4e8f0;
+}

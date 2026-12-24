@@ -62,7 +62,10 @@ export function generatePrintableReport(classroom, selectedColumns, sortMode = '
             else if (col.id === 'missed_chances') cellValue = student.statusCounters.missedChances;
             else if (col.id === 'issues') cellValue = Object.values(student.categoryIssues || {}).reduce((a, b) => a + b, 0);
             else if (col.id === 'avg_score') {
-                const avgScore = student.getOverallAverageScore(classroom?.categories || []);
+                const avgScore = student.getOverallAverageScore(
+                    classroom?.categories || [],
+                    classroom?.getBehaviorSettings ? classroom.getBehaviorSettings() : null
+                );
                 cellValue = avgScore ?? '-';
             }
             else if (col.id === 'final_score') {

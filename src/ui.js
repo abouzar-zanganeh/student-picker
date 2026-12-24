@@ -14,8 +14,8 @@ import { initiateBackupProcess, processRestore } from './backup.js';
 import {
     getActiveItems, getSessionDisplayMap, permanentlyDeleteStudent,
     permanentlyDeleteSession, permanentlyDeleteCategory,
-    permanentlyDeleteScore, permanentlyDeleteNote, setDisplayedWinnerID,
-    displayedWinnerID, currentClassroom, selectedSession, saveData
+    permanentlyDeleteScore, permanentlyDeleteNote, permanentlyDeleteBehaviorEntry,
+    setDisplayedWinnerID, displayedWinnerID, currentClassroom, selectedSession, saveData
 } from './state.js';
 
 import {
@@ -33,15 +33,22 @@ import { hideKeyboard } from './keyboard.js';
 import { setupKeyboardShortcutOnElement } from './keyboard.js';
 import { getLogsForClass, renameClassroomLog } from './logManager.js';
 import * as logManager from './logManager.js';
-import { Category, EDUCATIONAL_SYSTEMS } from './models.js';
+import { Category, EDUCATIONAL_SYSTEMS, formatDecimalNumber } from './models.js';
 import { handleUndoLastSelection, toggleSelectionModes, syncAssessmentModeUI } from './main.js';
 import JSZip from 'jszip';
 
 import { toJalaali, toGregorian } from 'jalaali-js';
 import { showReportConfigModal } from './reports.js';
 import { showCustomConfirm, showBottomUpNotification, showLatenessModal } from './notifyingMessaging.js';
-import { getAbsentStudents, getPresentStudents, getUnknownAttendanceStudents, countHomeworkStatus, getStudentWarnings, getStudentLatenessSummary } from './classroomUtils.js';
-import { showReportToAdminModal } from './adminReporting.js';
+import { getAbsentStudents, getPresentStudents, getUnknownAttendanceStudents, countHomeworkStatus, getStudentWarnings, getStudentLatenessSummary, formatBehaviorTooltip } from './classroomUtils.js';
+import { showReportToAdminModal, showClassReportToAdminModal } from './adminReporting.js';
+import {
+    showBehaviorModal,
+    deleteBehaviorEntryWithConfirm,
+    appendSafeMultiLineText,
+    formatBehaviorEntryMeta,
+    createBehaviorBadgesElement
+} from './behaviorModal.js';
 
 // --- HTML Elements ---
 export const classManagementPage = document.getElementById('class-management-page');
@@ -1821,28 +1828,194 @@ function createAttendanceListItem(student, sessionDisplayNumberMap) {
     row2.appendChild(homeworkControls);
 
 
-    // --- ROW 3: Info Stats (Absence & Lateness + Stars/Homework) ---
+    // --- ROW 3: Info Stats (Absence & Lateness + Behavior + Stars/Homework) ---
     const row3 = document.createElement('div');
     row3.className = 'att-row-3';
+
+    const row3Right = document.createElement('div');
+    row3Right.className = 'att-row-3-right';
 
     const row3Left = document.createElement('div');
     row3Left.className = 'att-row-3-left';
 
+    const behaviorInfoSpan = document.createElement('span');
+    behaviorInfoSpan.className = 'behavior-info';
+
+    const behaviorDetailsDiv = document.createElement('div');
+    behaviorDetailsDiv.className = 'absence-details behavior-details';
+    behaviorDetailsDiv.hidden = true;
+
+    const renderAttendanceBehaviorInfo = () => {
+        const wasOpen = !behaviorDetailsDiv.hidden;
+        behaviorInfoSpan.innerHTML = '';
+        behaviorDetailsDiv.innerHTML = '';
+        behaviorDetailsDiv.hidden = true;
+
+        const behaviorSettings = currentClassroom.getBehaviorSettings();
+        const targetLabel = currentClassroom.getBehaviorTargetLabel();
+        const summary = student.getBehaviorSummary(behaviorSettings.decimalPlaces);
+        const entries = student.getActiveBehaviorEntries();
+
+        if (summary.positiveCount === 0 && summary.negativeCount === 0) {
+            behaviorInfoSpan.hidden = true;
+            return;
+        }
+
+        behaviorInfoSpan.hidden = false;
+
+        const posCountFa = summary.positiveCount.toLocaleString('fa-IR');
+        const negCountFa = summary.negativeCount.toLocaleString('fa-IR');
+        const summaryText = `مثبت: ${posCountFa} | منفی: ${negCountFa}`;
+
+        const toggleBtn = document.createElement('button');
+        toggleBtn.type = 'button';
+        toggleBtn.className = 'absence-toggle-btn';
+        toggleBtn.setAttribute('aria-expanded', 'false');
+        toggleBtn.title = formatBehaviorTooltip(summary, targetLabel);
+        toggleBtn.setAttribute('aria-label', `${summaryText}. برای مشاهده جزئیات کلیک کنید`);
+
+        const labelSpan = document.createElement('span');
+        labelSpan.textContent = summaryText;
+
+        const caretSpan = document.createElement('span');
+        caretSpan.className = 'absence-caret';
+        caretSpan.setAttribute('aria-hidden', 'true');
+        caretSpan.textContent = '▾';
+
+        toggleBtn.appendChild(labelSpan);
+        toggleBtn.appendChild(caretSpan);
+        behaviorInfoSpan.appendChild(toggleBtn);
+
+        const netSign = summary.netPoints > 0 ? '+' : '';
+        const summaryLabel = document.createElement('span');
+        summaryLabel.className = 'absence-details-label';
+        summaryLabel.textContent = `خالص: ${netSign}${formatDecimalNumber(summary.netPoints, behaviorSettings.decimalPlaces)}`;
+        behaviorDetailsDiv.appendChild(summaryLabel);
+
+        const chipsWrap = document.createElement('div');
+        chipsWrap.className = 'absence-sessions-list';
+
+        entries.forEach(entry => {
+            const chip = document.createElement('button');
+            chip.type = 'button';
+            chip.className = `absence-session-chip behavior-detail-chip ${entry.type}`;
+            const sign = entry.type === 'positive' ? '+' : '−';
+            const ptsText = `${sign}${formatDecimalNumber(entry.points, behaviorSettings.decimalPlaces)}`;
+            if (entry.sessionNumber !== null && entry.sessionNumber !== undefined) {
+                const dispNum = sessionDisplayNumberMap.get(entry.sessionNumber) || entry.sessionNumber;
+                chip.textContent = `جلسه ${dispNum.toLocaleString('fa-IR')} (${ptsText})`;
+            } else {
+                chip.textContent = ptsText;
+            }
+            if (entry.comment) {
+                chip.title = entry.comment;
+            }
+            chip.addEventListener('click', (e) => {
+                e.stopPropagation();
+                showBehaviorModal({
+                    student,
+                    classroom: currentClassroom,
+                    session: selectedSession,
+                    editEntry: entry,
+                    source: 'attendance',
+                    onChange: () => {
+                        renderAttendanceBehaviorInfo();
+                        renderStudentStatsList();
+                    }
+                });
+            });
+            chipsWrap.appendChild(chip);
+        });
+
+        behaviorDetailsDiv.appendChild(chipsWrap);
+
+        if (wasOpen) {
+            behaviorDetailsDiv.hidden = false;
+            toggleBtn.classList.add('open');
+            toggleBtn.setAttribute('aria-expanded', 'true');
+        }
+
+        toggleBtn.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const isNowOpen = behaviorDetailsDiv.hidden;
+            behaviorDetailsDiv.hidden = !isNowOpen;
+            toggleBtn.classList.toggle('open', isNowOpen);
+            toggleBtn.setAttribute('aria-expanded', String(isNowOpen));
+        });
+    };
+
     // Populate initial text
     renderStudentAbsenceInfo(student, sessionDisplayNumberMap, absenceSpan, absenceDetailsDiv, noAbsenceStarSpan);
     renderStudentHomeworkInfo(student, sessionDisplayNumberMap, homeworkInfoSpan, { detailsEl: homeworkDetailsDiv });
+    renderAttendanceBehaviorInfo();
+
+    row3Right.appendChild(absenceSpan);
+    row3Right.appendChild(behaviorInfoSpan);
 
     row3Left.appendChild(noAbsenceStarSpan);
     row3Left.appendChild(homeworkInfoSpan);
 
-    row3.appendChild(absenceSpan); // Right side
+    row3.appendChild(row3Right); // Right side (absence/lateness + behavior pill)
     row3.appendChild(row3Left); // Left side (no-absence star + homework info)
     row3.appendChild(absenceDetailsDiv); // Full-width expandable row below stats
+    row3.appendChild(behaviorDetailsDiv); // Full-width expandable row below stats
     row3.appendChild(homeworkDetailsDiv); // Full-width expandable row below stats
+
+    // --- Slim left-aligned +/- action buttons bar above Row 3 ---
+    const behaviorActionRow = document.createElement('div');
+    behaviorActionRow.className = 'attendance-behavior-row';
+
+    const actionsWrap = document.createElement('div');
+    actionsWrap.className = 'attendance-behavior-actions';
+
+    const addPosBtn = document.createElement('button');
+    addPosBtn.type = 'button';
+    addPosBtn.className = 'attendance-beh-btn positive';
+    addPosBtn.textContent = '+';
+    addPosBtn.title = 'ثبت مثبت';
+    addPosBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        showBehaviorModal({
+            student,
+            classroom: currentClassroom,
+            session: selectedSession,
+            initialType: 'positive',
+            source: 'attendance',
+            onChange: () => {
+                renderAttendanceBehaviorInfo();
+                renderStudentStatsList();
+            }
+        });
+    });
+
+    const addNegBtn = document.createElement('button');
+    addNegBtn.type = 'button';
+    addNegBtn.className = 'attendance-beh-btn negative';
+    addNegBtn.textContent = '−';
+    addNegBtn.title = 'ثبت منفی';
+    addNegBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        showBehaviorModal({
+            student,
+            classroom: currentClassroom,
+            session: selectedSession,
+            initialType: 'negative',
+            source: 'attendance',
+            onChange: () => {
+                renderAttendanceBehaviorInfo();
+                renderStudentStatsList();
+            }
+        });
+    });
+
+    actionsWrap.appendChild(addPosBtn);
+    actionsWrap.appendChild(addNegBtn);
+    behaviorActionRow.appendChild(actionsWrap);
 
     // --- ASSEMBLE CARD ---
     li.appendChild(row1);
     li.appendChild(row2);
+    li.appendChild(behaviorActionRow);
     li.appendChild(row3);
 
     // --- Attach context menu for reporting and lateness ---
@@ -1919,7 +2092,179 @@ export function renderAttendancePage() {
     const headerLi = document.createElement('li');
     headerLi.className = 'attendance-list-header';
 
-    // Configure the search input we created earlier
+    // Three-dots menu button (Right side in RTL)
+    const menuWrapper = document.createElement('div');
+    menuWrapper.className = 'attendance-header-menu-wrapper';
+
+    const menuBtn = document.createElement('button');
+    menuBtn.type = 'button';
+    menuBtn.className = 'btn-icon attendance-header-menu-btn';
+    menuBtn.setAttribute('aria-label', 'منوی عملیات حضور و غیاب');
+    menuBtn.setAttribute('aria-expanded', 'false');
+    menuBtn.title = 'عملیات گروهی و گزارش کلاس';
+    menuBtn.textContent = '⋮';
+
+    const dropdownMenu = document.createElement('div');
+    dropdownMenu.className = 'attendance-header-dropdown';
+    dropdownMenu.hidden = true;
+
+    const closeDropdown = () => {
+        dropdownMenu.hidden = true;
+        menuBtn.setAttribute('aria-expanded', 'false');
+        document.removeEventListener('click', handleOutsideClick, true);
+        document.removeEventListener('keydown', handleEscKey);
+    };
+
+    const handleOutsideClick = (e) => {
+        if (!menuWrapper.contains(e.target)) {
+            closeDropdown();
+        }
+    };
+
+    const handleEscKey = (e) => {
+        if (e.key === 'Escape') {
+            closeDropdown();
+        }
+    };
+
+    const applyBulkAttendance = (targetStatus, label) => {
+        closeDropdown();
+        showCustomConfirm(
+            `آیا مطمئن هستید که می‌خواهید وضعیت حضور تمام دانش‌آموزان را به «${label}» تغییر دهید؟`,
+            () => {
+                getActiveItems(currentClassroom.students).forEach(s => {
+                    const sId = s.identity.studentId;
+                    if (selectedSession.studentRecords[sId]?.attendance === 'late') {
+                        selectedSession.clearLateness(sId, targetStatus);
+                    } else {
+                        selectedSession.setAttendance(sId, targetStatus);
+                    }
+                    if (targetStatus === 'absent') {
+                        selectedSession.studentRecords[sId].hadIssue = false;
+                    }
+                });
+                saveData();
+                renderAttendancePage();
+                showBottomUpNotification(`✅ وضعیت حضور تمام دانش‌آموزان به «${label}» تغییر یافت.`);
+            },
+            { confirmText: 'بله، اعمال کن', confirmClass: 'btn-warning' }
+        );
+    };
+
+    const applyBulkHomework = (targetStatus, label) => {
+        closeDropdown();
+        showCustomConfirm(
+            `آیا مطمئن هستید که می‌خواهید وضعیت تکلیف تمام دانش‌آموزان را به «${label}» تغییر دهید؟`,
+            () => {
+                getActiveItems(currentClassroom.students).forEach(s => {
+                    selectedSession.setHomeworkStatus(s.identity.studentId, targetStatus);
+                });
+                saveData();
+                renderAttendancePage();
+                showBottomUpNotification(`✅ وضعیت تکلیف تمام دانش‌آموزان به «${label}» تغییر یافت.`);
+            },
+            { confirmText: 'بله، اعمال کن', confirmClass: 'btn-warning' }
+        );
+    };
+
+    const createSubmenuSection = (title, items) => {
+        const group = document.createElement('div');
+        group.className = 'attendance-menu-group';
+
+        const toggle = document.createElement('button');
+        toggle.type = 'button';
+        toggle.className = 'attendance-menu-item attendance-menu-group-toggle';
+        toggle.setAttribute('aria-expanded', 'false');
+
+        const titleSpan = document.createElement('span');
+        titleSpan.textContent = title;
+
+        const caretSpan = document.createElement('span');
+        caretSpan.className = 'attendance-menu-caret';
+        caretSpan.textContent = '‹';
+
+        toggle.appendChild(titleSpan);
+        toggle.appendChild(caretSpan);
+
+        const submenu = document.createElement('div');
+        submenu.className = 'attendance-menu-submenu';
+        submenu.hidden = true;
+
+        items.forEach(({ label, onClick }) => {
+            const subBtn = document.createElement('button');
+            subBtn.type = 'button';
+            subBtn.className = 'attendance-menu-item attendance-menu-subitem';
+            subBtn.textContent = label;
+            subBtn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                onClick();
+            });
+            submenu.appendChild(subBtn);
+        });
+
+        toggle.addEventListener('click', (e) => {
+            e.stopPropagation();
+            const isNowOpen = submenu.hidden;
+            // Close sibling submenus cleanly
+            dropdownMenu.querySelectorAll('.attendance-menu-submenu').forEach(el => { el.hidden = true; });
+            dropdownMenu.querySelectorAll('.attendance-menu-group-toggle').forEach(el => {
+                el.classList.remove('open');
+                el.setAttribute('aria-expanded', 'false');
+            });
+            submenu.hidden = !isNowOpen;
+            toggle.classList.toggle('open', isNowOpen);
+            toggle.setAttribute('aria-expanded', String(isNowOpen));
+        });
+
+        group.appendChild(toggle);
+        group.appendChild(submenu);
+        return group;
+    };
+
+    dropdownMenu.appendChild(createSubmenuSection('وضعیت حضور', [
+        { label: 'حاضر برای همه', onClick: () => applyBulkAttendance('present', 'حاضر') },
+        { label: 'غایب برای همه', onClick: () => applyBulkAttendance('absent', 'غایب') },
+        { label: 'نامشخص برای همه', onClick: () => applyBulkAttendance('unknown', 'نامشخص') }
+    ]));
+
+    dropdownMenu.appendChild(createSubmenuSection('وضعیت تکلیف', [
+        { label: 'کامل برای همه', onClick: () => applyBulkHomework('complete', 'کامل') },
+        { label: 'ناقص برای همه', onClick: () => applyBulkHomework('incomplete', 'ناقص') },
+        { label: 'نامشخص برای همه', onClick: () => applyBulkHomework('notChecked', 'نامشخص') }
+    ]));
+
+    const divider = document.createElement('div');
+    divider.className = 'attendance-menu-divider';
+    dropdownMenu.appendChild(divider);
+
+    const reportBtn = document.createElement('button');
+    reportBtn.type = 'button';
+    reportBtn.className = 'attendance-menu-item';
+    reportBtn.textContent = 'گزارش به مدیریت';
+    reportBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        closeDropdown();
+        showClassReportToAdminModal(currentClassroom, selectedSession);
+    });
+    dropdownMenu.appendChild(reportBtn);
+
+    menuBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const isOpen = !dropdownMenu.hidden;
+        if (isOpen) {
+            closeDropdown();
+        } else {
+            dropdownMenu.hidden = false;
+            menuBtn.setAttribute('aria-expanded', 'true');
+            document.addEventListener('click', handleOutsideClick, true);
+            document.addEventListener('keydown', handleEscKey);
+        }
+    });
+
+    menuWrapper.appendChild(menuBtn);
+    menuWrapper.appendChild(dropdownMenu);
+
+    // Configure the search input we created earlier (Left side in RTL)
     attendanceSearchInput.id = 'attendance-search-input';
     attendanceSearchInput.type = 'text';
     attendanceSearchInput.className = 'inline-search-input';
@@ -1931,7 +2276,8 @@ export function renderAttendancePage() {
     searchContainer.className = 'student-search-container';
     searchContainer.appendChild(attendanceSearchInput);
 
-    // Add the search container to the header
+    // Add menu on the right and search on the left
+    headerLi.appendChild(menuWrapper);
     headerLi.appendChild(searchContainer);
 
     attendanceListUl.appendChild(headerLi);
@@ -2086,8 +2432,60 @@ export function renderStudentStatsList() {
         const totalIssues = Object.values(student.categoryIssues || {}).reduce((sum, count) => sum + count, 0);
         row.insertCell().textContent = totalIssues;
 
-        const overallAverage = student.getOverallAverageScore(currentClassroom?.categories || []);
-        row.insertCell().textContent = overallAverage !== null ? overallAverage : '-';
+        const behaviorSettings = currentClassroom.getBehaviorSettings();
+        const behaviorTargetLabel = currentClassroom.getBehaviorTargetLabel();
+        const behaviorSummary = student.getBehaviorSummary(behaviorSettings.decimalPlaces);
+        const behaviorTooltip = formatBehaviorTooltip(behaviorSummary, behaviorTargetLabel);
+
+        const overallAverage = student.getOverallAverageScore(currentClassroom?.categories || [], behaviorSettings);
+        const avgCell = row.insertCell();
+        avgCell.className = 'avg-score-cell';
+        avgCell.title = behaviorTooltip;
+
+        const avgWrapper = document.createElement('div');
+        avgWrapper.className = 'avg-score-wrapper';
+
+        const avgValueSpan = document.createElement('span');
+        avgValueSpan.className = 'avg-score-value';
+        avgValueSpan.textContent = overallAverage !== null ? overallAverage : '-';
+        avgWrapper.appendChild(avgValueSpan);
+
+        const avgBadges = createBehaviorBadgesElement(behaviorSummary, {
+            targetLabel: behaviorTargetLabel,
+            alwaysShow: false,
+            compact: true,
+            onClick: () => {
+                showBehaviorModal({
+                    student,
+                    classroom: currentClassroom,
+                    session: selectedSession,
+                    initialType: 'positive',
+                    source: 'selector',
+                    onChange: () => {
+                        renderStudentStatsList();
+                        displayWinner();
+                    }
+                });
+            }
+        });
+        if (avgBadges) {
+            avgWrapper.appendChild(avgBadges);
+        }
+        avgCell.appendChild(avgWrapper);
+
+        avgCell.addEventListener('click', () => {
+            showBehaviorModal({
+                student,
+                classroom: currentClassroom,
+                session: selectedSession,
+                initialType: 'positive',
+                source: 'selector',
+                onChange: () => {
+                    renderStudentStatsList();
+                    displayWinner();
+                }
+            });
+        });
 
         const finalScore = currentClassroom.calculateFinalStudentScore(student);
         row.insertCell().textContent = finalScore !== null ? finalScore : '-';
@@ -2885,6 +3283,7 @@ function renderHistorySection(container) {
     // 3. Call the other functions to populate the content
     renderProfileContent(historySection);
     renderScoresHistory(historySection);
+    renderBehaviorHistory(historySection);
     renderStudentNotes(historySection);
 
     // 4. Append the complete history section to the main container
@@ -2913,6 +3312,12 @@ function renderProfileContent(container) {
     const totalRated = totalEffort + totalGood + totalExcellent;
     // -----------------------------------------
 
+    // --- Behavior Totals ---
+    const behaviorSettings = currentClassroom.getBehaviorSettings();
+    const behSummary = student.getBehaviorSummary(behaviorSettings.decimalPlaces);
+    const behNetSign = behSummary.netPoints > 0 ? '+' : '';
+    const behNetText = `${behNetSign}${formatDecimalNumber(behSummary.netPoints, behaviorSettings.decimalPlaces)}`;
+
     // Create a new stats summary div
     const statsSummaryDiv = document.createElement('div');
     statsSummaryDiv.className = 'stats-summary-box';
@@ -2922,6 +3327,7 @@ function renderProfileContent(container) {
         <p><strong>فرصت از دست رفته:</strong> ${student.statusCounters.missedChances || 0}</p>
         <p><strong>مشکل:</strong> ${totalIssues}</p>
         <p><strong>عملکرد کیفی:</strong> ${totalRated}</p>
+        <p><strong>مثبت / منفی:</strong> <span class="behavior-badge positive">+${behSummary.positiveCount}</span> <span class="behavior-badge negative">−${behSummary.negativeCount}</span> (خالص: <span dir="ltr">${behNetText}</span>)</p>
     `;
     container.appendChild(statsSummaryDiv);
 
@@ -3045,7 +3451,15 @@ export function renderScoresHistory(scoresContainer) {
     scoresHeader.textContent = 'تاریخچه نمرات:';
     scoresHeader.style.marginTop = '20px';
 
-    const avgValue = student.getOverallAverageScore(currentClassroom?.categories || []);
+    const behaviorSettings = currentClassroom.getBehaviorSettings();
+    const behaviorTarget = currentClassroom.getEffectiveBehaviorTarget();
+    const behaviorTargetLabel = currentClassroom.getBehaviorTargetLabel();
+    const behSummary = student.getBehaviorSummary(behaviorSettings.decimalPlaces);
+    const netSign = behSummary.netPoints > 0 ? '+' : '';
+    const netFormatted = `${netSign}${formatDecimalNumber(behSummary.netPoints, behaviorSettings.decimalPlaces)}`;
+
+    const rawAvgValue = student.getRawOverallAverageScore(currentClassroom?.categories || [], behaviorSettings.decimalPlaces);
+    const avgValue = student.getOverallAverageScore(currentClassroom?.categories || [], behaviorSettings);
     const avgSpan = document.createElement('span');
     avgSpan.className = 'profile-avg-badge';
     avgSpan.textContent = ` (میانگین: ${avgValue !== null ? avgValue : '-'})`;
@@ -3056,6 +3470,22 @@ export function renderScoresHistory(scoresContainer) {
     finalScoreSpan.className = 'profile-avg-badge';
     finalScoreSpan.textContent = ` (نمره نهایی: ${finalScore !== null ? finalScore : '-'})`;
     scoresHeader.appendChild(finalScoreSpan);
+
+    if (behSummary.totalCount > 0 && behaviorTarget !== 'none') {
+        const behNoteSpan = document.createElement('span');
+        behNoteSpan.className = 'profile-behavior-note';
+        if (behaviorTarget === 'average' && rawAvgValue !== null) {
+            behNoteSpan.textContent = ` [پایه میانگین: ${rawAvgValue} | تأثیر انضباط: ${netFormatted}]`;
+        } else if (behaviorTarget === 'final') {
+            const rawFinal = currentClassroom.calculateFinalStudentScore(student, { applyBehavior: false });
+            behNoteSpan.textContent = rawFinal !== null
+                ? ` [پایه نمره نهایی: ${rawFinal} | تأثیر انضباط: ${netFormatted}]`
+                : ` [تأثیر انضباط روی نمره نهایی: ${netFormatted}]`;
+        } else if (behaviorTarget.startsWith('category:')) {
+            behNoteSpan.textContent = ` [تأثیر انضباط (${netFormatted}) روی ${behaviorTargetLabel}]`;
+        }
+        scoresHeader.appendChild(behNoteSpan);
+    }
 
     const profileScoresListUl = document.createElement('ul');
     profileScoresListUl.className = 'list-container';
@@ -3186,6 +3616,173 @@ export function renderScoresHistory(scoresContainer) {
     // Append the new elements to the container
     scoresContainer.appendChild(scoresHeader);
     scoresContainer.appendChild(profileScoresListUl);
+}
+
+export function renderBehaviorHistory(behaviorContainer) {
+    if (!state.selectedStudentForProfile || !currentClassroom) return;
+    const student = state.selectedStudentForProfile;
+    const classroom = currentClassroom;
+    const settings = classroom.getBehaviorSettings();
+    const targetLabel = classroom.getBehaviorTargetLabel();
+    const summary = student.getBehaviorSummary(settings.decimalPlaces);
+    const netSign = summary.netPoints > 0 ? '+' : '';
+
+    const headerRow = document.createElement('div');
+    headerRow.className = 'behavior-history-header';
+
+    const titleEl = document.createElement('h4');
+    titleEl.textContent = 'تاریخچه مثبت و منفی:';
+
+    const addBtn = document.createElement('button');
+    addBtn.type = 'button';
+    addBtn.className = 'btn-success behavior-add-inline-btn';
+    addBtn.textContent = '+ ثبت جدید';
+    addBtn.addEventListener('click', () => {
+        closeActiveModal(() => {
+            showBehaviorModal({
+                student,
+                classroom,
+                session: selectedSession,
+                initialType: 'positive',
+                source: 'profile',
+                onChange: () => {
+                    renderStudentStatsList();
+                    displayWinner();
+                },
+                onClose: () => {
+                    showStudentProfile(student);
+                }
+            });
+        });
+    });
+
+    headerRow.appendChild(titleEl);
+    headerRow.appendChild(addBtn);
+
+    const summaryRow = document.createElement('div');
+    summaryRow.className = 'behavior-history-summary-row';
+
+    const posBadge = document.createElement('span');
+    posBadge.className = 'behavior-badge positive';
+    posBadge.textContent = `مثبت: ${summary.positiveCount} (+${formatDecimalNumber(summary.positiveSum, settings.decimalPlaces)})`;
+
+    const negBadge = document.createElement('span');
+    negBadge.className = 'behavior-badge negative';
+    negBadge.textContent = `منفی: ${summary.negativeCount} (−${formatDecimalNumber(summary.negativeSum, settings.decimalPlaces)})`;
+
+    const netPill = document.createElement('span');
+    netPill.className = 'behavior-net-pill';
+    netPill.textContent = `خالص: ${netSign}${formatDecimalNumber(summary.netPoints, settings.decimalPlaces)}`;
+
+    const targetNote = document.createElement('span');
+    targetNote.className = 'behavior-entry-meta';
+    targetNote.textContent = `اعمال روی: ${targetLabel}`;
+
+    summaryRow.appendChild(posBadge);
+    summaryRow.appendChild(negBadge);
+    summaryRow.appendChild(netPill);
+    summaryRow.appendChild(targetNote);
+
+    const listUl = document.createElement('ul');
+    listUl.className = 'list-container';
+
+    const entries = student.getActiveBehaviorEntries();
+    if (entries.length === 0) {
+        const emptyDiv = document.createElement('div');
+        emptyDiv.className = 'no-content-message';
+        emptyDiv.textContent = 'هنوز امتیاز مثبت یا منفی ثبت نشده است.';
+        listUl.appendChild(emptyDiv);
+    } else {
+        entries.forEach(entry => {
+            const li = document.createElement('li');
+            li.className = `behavior-history-item ${entry.type}`;
+
+            const infoDiv = document.createElement('div');
+            infoDiv.className = 'behavior-recent-info';
+
+            const topRow = document.createElement('div');
+            topRow.className = 'behavior-recent-top';
+
+            const ptsBadge = document.createElement('span');
+            ptsBadge.className = `behavior-entry-points ${entry.type}`;
+            const sign = entry.type === 'positive' ? '+' : '−';
+            ptsBadge.textContent = `${sign}${formatDecimalNumber(entry.points, settings.decimalPlaces)}`;
+
+            const metaSpan = document.createElement('span');
+            metaSpan.className = 'behavior-entry-meta';
+            metaSpan.textContent = formatBehaviorEntryMeta(entry, classroom);
+
+            topRow.appendChild(ptsBadge);
+            topRow.appendChild(metaSpan);
+            infoDiv.appendChild(topRow);
+
+            if (entry.comment) {
+                const commentDiv = document.createElement('div');
+                commentDiv.className = 'behavior-entry-comment';
+                appendSafeMultiLineText(commentDiv, entry.comment);
+                infoDiv.appendChild(commentDiv);
+            }
+
+            const actionsDiv = document.createElement('div');
+            actionsDiv.className = 'behavior-recent-actions';
+
+            const editBtn = document.createElement('button');
+            editBtn.type = 'button';
+            editBtn.className = 'btn-icon';
+            editBtn.textContent = '✏️';
+            editBtn.title = 'ویرایش';
+            editBtn.addEventListener('click', () => {
+                closeActiveModal(() => {
+                    showBehaviorModal({
+                        student,
+                        classroom,
+                        session: selectedSession,
+                        editEntry: entry,
+                        source: 'profile',
+                        onChange: () => {
+                            renderStudentStatsList();
+                            displayWinner();
+                        },
+                        onClose: () => {
+                            showStudentProfile(student);
+                        }
+                    });
+                });
+            });
+
+            const deleteBtn = document.createElement('button');
+            deleteBtn.type = 'button';
+            deleteBtn.className = 'btn-icon delete-item-btn';
+            deleteBtn.textContent = '🗑️';
+            deleteBtn.title = 'حذف';
+            deleteBtn.addEventListener('click', () => {
+                deleteBehaviorEntryWithConfirm({
+                    student,
+                    entry,
+                    classroom,
+                    onDeleted: () => {
+                        renderStudentStatsList();
+                        displayWinner();
+                        showStudentProfile(student);
+                    },
+                    onCancel: () => {
+                        showStudentProfile(student);
+                    }
+                });
+            });
+
+            actionsDiv.appendChild(editBtn);
+            actionsDiv.appendChild(deleteBtn);
+
+            li.appendChild(infoDiv);
+            li.appendChild(actionsDiv);
+            listUl.appendChild(li);
+        });
+    }
+
+    behaviorContainer.appendChild(headerRow);
+    behaviorContainer.appendChild(summaryRow);
+    behaviorContainer.appendChild(listUl);
 }
 
 export function renderStudentNotes(notesContainer) {
@@ -4102,6 +4699,55 @@ export function renderSettingsCategories() {
         li.appendChild(deleteBtn);
         categoryListUl.appendChild(li);
     });
+
+    if (typeof renderSettingsBehavior === 'function') {
+        renderSettingsBehavior();
+    }
+}
+
+export function renderSettingsBehavior() {
+    if (!currentClassroom) return;
+    const classroom = currentClassroom;
+    const settings = classroom.getBehaviorSettings();
+
+    const posInput = document.getElementById('settings-behavior-positive');
+    const negInput = document.getElementById('settings-behavior-negative');
+    const decimalsInput = document.getElementById('settings-behavior-decimals');
+    const targetSelect = document.getElementById('settings-behavior-target');
+
+    if (posInput) posInput.value = formatDecimalNumber(settings.defaultPositive, settings.decimalPlaces);
+    if (negInput) negInput.value = formatDecimalNumber(settings.defaultNegative, settings.decimalPlaces);
+    if (decimalsInput) decimalsInput.value = String(settings.decimalPlaces);
+
+    if (targetSelect) {
+        const previousTarget = classroom.getEffectiveBehaviorTarget();
+        targetSelect.innerHTML = '';
+
+        const avgOpt = document.createElement('option');
+        avgOpt.value = 'average';
+        avgOpt.textContent = 'میانگین (پیش‌فرض)';
+        targetSelect.appendChild(avgOpt);
+
+        const finalOpt = document.createElement('option');
+        finalOpt.value = 'final';
+        finalOpt.textContent = 'نمره نهایی';
+        targetSelect.appendChild(finalOpt);
+
+        const gradedCats = getActiveItems(classroom.categories).filter(c => c.isGradedCategory);
+        gradedCats.forEach(cat => {
+            const opt = document.createElement('option');
+            opt.value = `category:${cat.id}`;
+            opt.textContent = `دسته‌بندی: ${cat.name}`;
+            targetSelect.appendChild(opt);
+        });
+
+        const noneOpt = document.createElement('option');
+        noneOpt.value = 'none';
+        noneOpt.textContent = 'هیچکدام (فقط ثبت و نمایش)';
+        targetSelect.appendChild(noneOpt);
+
+        targetSelect.value = previousTarget;
+    }
 }
 
 export function renderSettingsOther() {
@@ -4158,6 +4804,9 @@ export function renderSettingsOther() {
 
 
     document.getElementById('settings-schedule-end').value = classroom.info.scheduleEndTime || '';
+
+    // --- 5. Behavior (Positive / Negative) Settings ---
+    renderSettingsBehavior();
 }
 
 /**
@@ -4898,6 +5547,17 @@ export function renderTrashPage() {
                     }
                     break;
                 }
+                case 'discipline': {
+                    const classroom = Object.values(state.classrooms).find(c => c.info.scheduleCode === r.classId);
+                    const student = classroom?.students.find(s => s.identity.studentId === r.studentId);
+                    const discipline = student?.ensureDisciplineLog?.();
+                    const entry = discipline?.entries?.find(e => e.id === r.entryId);
+                    if (entry) {
+                        entry.isDeleted = false;
+                        success = true;
+                    }
+                    break;
+                }
             }
 
             if (success) {
@@ -4963,6 +5623,12 @@ export function renderTrashPage() {
                             classroom = findClass(r.classId);
                             if (classroom) {
                                 permanentlyDeleteNote(classroom.info.name, r.studentId, r.noteId);
+                            }
+                            break;
+                        case 'discipline':
+                            classroom = findClass(r.classId);
+                            if (classroom) {
+                                permanentlyDeleteBehaviorEntry(classroom.info.name, r.studentId, r.entryId);
                             }
                             break;
                     }
@@ -6059,6 +6725,47 @@ function renderWinnerStatusControls(winner, studentRecord, categoryName) {
     profileBtn.textContent = 'پروفایل';
     profileBtn.className = 'status-button profile-btn';
 
+    const behPosBtn = document.createElement('button');
+    behPosBtn.type = 'button';
+    behPosBtn.textContent = '+';
+    behPosBtn.title = 'ثبت امتیاز مثبت';
+    behPosBtn.className = 'status-button behavior-pos-btn';
+
+    const behNegBtn = document.createElement('button');
+    behNegBtn.type = 'button';
+    behNegBtn.textContent = '−';
+    behNegBtn.title = 'ثبت امتیاز منفی';
+    behNegBtn.className = 'status-button behavior-neg-btn';
+
+    // Behavior buttons are intentionally always enabled, even in finished sessions.
+    behPosBtn.addEventListener('click', () => {
+        showBehaviorModal({
+            student: winner,
+            classroom: currentClassroom,
+            session: selectedSession,
+            initialType: 'positive',
+            source: 'selector',
+            onChange: () => {
+                renderStudentStatsList();
+                displayWinner(winner, categoryName);
+            }
+        });
+    });
+
+    behNegBtn.addEventListener('click', () => {
+        showBehaviorModal({
+            student: winner,
+            classroom: currentClassroom,
+            session: selectedSession,
+            initialType: 'negative',
+            source: 'selector',
+            onChange: () => {
+                renderStudentStatsList();
+                displayWinner(winner, categoryName);
+            }
+        });
+    });
+
     // 2. Helper to refresh UI after status change
     const refreshAfterChange = () => {
         renderStudentStatsList(); // Update the sidebar list
@@ -6193,6 +6900,8 @@ function renderWinnerStatusControls(winner, studentRecord, categoryName) {
     buttonContainer.appendChild(absentBtn);
     buttonContainer.appendChild(exitBtn);
     buttonContainer.appendChild(issueBtn);
+    buttonContainer.appendChild(behPosBtn);
+    buttonContainer.appendChild(behNegBtn);
     buttonContainer.appendChild(profileBtn);
 
     return buttonContainer;

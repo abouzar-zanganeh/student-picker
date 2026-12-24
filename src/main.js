@@ -46,6 +46,7 @@ import { testClassHook } from './testclass.js';
 
 import { prepareDemoModeButtons } from './demo.js';
 import { prepareBackupBtn, prepareRestoreBtn, restoreButtonMainFunction } from './backup.js';
+import { initClassSharingUI } from './classSharing.js';
 import {
     initializeScreenSaver,
     deinitializeScreenSaver, prepareScreenSaverToggle
@@ -639,6 +640,66 @@ document.addEventListener('DOMContentLoaded', () => {
 
     scheduleStartTimeInput.addEventListener('change', handleTimeChange);
     scheduleEndTimeInput.addEventListener('change', handleTimeChange);
+
+    // --- EVENT LISTENERS FOR CLASSROOM BEHAVIOR SETTINGS ---
+    const behPositiveInput = document.getElementById('settings-behavior-positive');
+    const behNegativeInput = document.getElementById('settings-behavior-negative');
+    const behDecimalsInput = document.getElementById('settings-behavior-decimals');
+    const behTargetSelect = document.getElementById('settings-behavior-target');
+
+    const saveBehaviorSettingNumeric = (inputEl, key, label) => {
+        if (!inputEl) return;
+        inputEl.addEventListener('change', async () => {
+            if (!currentClassroom) return;
+            const { parseBehaviorPoints } = await import('./classroomUtils.js');
+            const { roundToDecimals, formatDecimalNumber } = await import('./models.js');
+            const settings = currentClassroom.getBehaviorSettings();
+            const parsed = parseBehaviorPoints(inputEl.value);
+            if (parsed === null) {
+                inputEl.value = formatDecimalNumber(settings[key], settings.decimalPlaces);
+                showBottomUpNotification(`⚠️ مقدار ${label} باید یک عدد مثبت معتبر باشد.`);
+                return;
+            }
+            settings[key] = roundToDecimals(parsed, settings.decimalPlaces);
+            inputEl.value = formatDecimalNumber(settings[key], settings.decimalPlaces);
+            saveData();
+            ui.renderStudentStatsList();
+            showBottomUpNotification(`✅ مقدار پیش‌فرض ${label} ذخیره شد.`);
+        });
+    };
+
+    saveBehaviorSettingNumeric(behPositiveInput, 'defaultPositive', 'مثبت');
+    saveBehaviorSettingNumeric(behNegativeInput, 'defaultNegative', 'منفی');
+
+    if (behDecimalsInput) {
+        behDecimalsInput.addEventListener('change', async () => {
+            if (!currentClassroom) return;
+            const { roundToDecimals, formatDecimalNumber } = await import('./models.js');
+            const settings = currentClassroom.getBehaviorSettings();
+            const parsed = parseInt(behDecimalsInput.value, 10);
+            const clamped = Number.isInteger(parsed) ? Math.max(0, Math.min(6, parsed)) : 2;
+            settings.decimalPlaces = clamped;
+            settings.defaultPositive = roundToDecimals(settings.defaultPositive, clamped);
+            settings.defaultNegative = roundToDecimals(settings.defaultNegative, clamped);
+            behDecimalsInput.value = String(clamped);
+            if (behPositiveInput) behPositiveInput.value = formatDecimalNumber(settings.defaultPositive, clamped);
+            if (behNegativeInput) behNegativeInput.value = formatDecimalNumber(settings.defaultNegative, clamped);
+            saveData();
+            ui.renderStudentStatsList();
+            showBottomUpNotification(`✅ تعداد ارقام اعشار روی ${clamped} تنظیم شد.`);
+        });
+    }
+
+    if (behTargetSelect) {
+        behTargetSelect.addEventListener('change', () => {
+            if (!currentClassroom) return;
+            const settings = currentClassroom.getBehaviorSettings();
+            settings.impactTarget = behTargetSelect.value || 'average';
+            saveData();
+            ui.renderStudentStatsList();
+            showBottomUpNotification(`✅ محل اعمال مثبت و منفی به‌روزرسانی شد.`);
+        });
+    }
 
     // --- END EVENT LISTENERS ---
 
@@ -1405,6 +1466,8 @@ document.addEventListener('DOMContentLoaded', () => {
     prepareRestoreBtn(restoreDataBtn, restoreFileInput);
 
     restoreButtonMainFunction(restoreFileInput);
+
+    initClassSharingUI();
 
     window.addEventListener('popstate', (event) => {
         // If a modal is open OR we just closed one manually

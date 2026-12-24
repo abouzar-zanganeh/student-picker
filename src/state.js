@@ -247,6 +247,12 @@ function _rehydrateStudent(plainStudent) {
     if (!studentInstance.logs.scores) {
         studentInstance.logs.scores = {};
     }
+    if (!studentInstance.logs.discipline || typeof studentInstance.logs.discipline !== 'object') {
+        studentInstance.logs.discipline = { entries: [] };
+    }
+    if (!Array.isArray(studentInstance.logs.discipline.entries)) {
+        studentInstance.logs.discipline.entries = [];
+    }
     studentInstance.profile = plainStudent.profile;
     studentInstance.finalClassActivityScore = plainStudent.finalClassActivityScore;
     studentInstance.categoryCounts = plainStudent.categoryCounts || {};
@@ -744,6 +750,18 @@ export function permanentlyDeleteNote(classroomName, studentId, noteId) {
     }
 }
 
+export function permanentlyDeleteBehaviorEntry(classroomName, studentId, entryId) {
+    const classroom = classrooms[classroomName];
+    if (!classroom) return;
+    const student = classroom.students.find(s => s.identity.studentId === studentId);
+    if (!student) return;
+    const discipline = student.ensureDisciplineLog();
+    const entryIndex = discipline.entries.findIndex(e => e.id === entryId);
+    if (entryIndex > -1) {
+        discipline.entries.splice(entryIndex, 1);
+    }
+}
+
 /**
  * Adds an item to the trash bin and enforces the size limit.
  * If the bin exceeds 50 items, the oldest item is removed and its data is permanently deleted.
@@ -799,6 +817,13 @@ export function permanentlyDeleteFromTrash(entry) {
                 permanentlyDeleteNote(entry.restoreData.id);
             }
             break;
+        case 'discipline': {
+            const cls = Object.values(classrooms).find(c => c.info.scheduleCode === entry.restoreData.classId);
+            if (cls && entry.restoreData.studentId && entry.restoreData.entryId) {
+                permanentlyDeleteBehaviorEntry(cls.info.name, entry.restoreData.studentId, entry.restoreData.entryId);
+            }
+            break;
+        }
     }
 }
 

@@ -8,7 +8,8 @@
 
 import * as state from './state.js';
 import { showCustomConfirm, showReportSentConfirmation, showBottomUpNotification } from './notifyingMessaging.js';
-import { saveData, currentClassroom } from './state.js';
+import { saveData, currentClassroom, getSessionDisplayMap } from './state.js';
+import * as logManager from './logManager.js';
 
 
 /**
@@ -31,6 +32,31 @@ export function showReportToAdminModal(student, session) {
             // We just need to do any additional cleanup if needed
         }
     );
+}
+
+/**
+ * Shows the report-to-admin modal for a general classroom report (not tied to any student).
+ * @param {Object} classroom - The classroom being reported
+ * @param {Object} session - The current session
+ */
+export function showClassReportToAdminModal(classroom, session) {
+    if (!classroom) return;
+    const className = classroom.info.name;
+    let sessionPart = '';
+    if (session) {
+        const displayMap = getSessionDisplayMap(classroom);
+        const displayNum = displayMap.get(session.sessionNumber) || session.sessionNumber;
+        sessionPart = ` (جلسه ${displayNum})`;
+    }
+    const message = `مدیریت محترم،\nگزارش کلاس «${className}»${sessionPart}:\n`;
+
+    showReportModal(null, session, message, (finalMessage, contact) => {
+        const contactName = contact?.name || 'مدیریت';
+        logManager.addLog(
+            className,
+            `گزارش عمومی کلاس${sessionPart} برای «${contactName}» ارسال و ثبت شد.`
+        );
+    });
 }
 
 /**
@@ -267,7 +293,11 @@ export function showReportModal(student, session, preFilledMessage, onReportSent
             window.location.href = smsUrl;
         } else if (selectedContact.email) {
             const encodedMessage = encodeURIComponent(message);
-            const subject = encodeURIComponent(`گزارش وضعیت دانش‌آموز - ${student.identity.name}`);
+            const subject = encodeURIComponent(
+                student
+                    ? `گزارش وضعیت دانش‌آموز - ${student.identity.name}`
+                    : `گزارش کلاس - ${currentClassroom?.info?.name || ''}`
+            );
             const emailUrl = `mailto:${selectedContact.email}?subject=${subject}&body=${encodedMessage}`;
             window.location.href = emailUrl;
         } else {
@@ -284,10 +314,12 @@ export function showReportModal(student, session, preFilledMessage, onReportSent
         // Show confirmation dialog
         showReportSentConfirmation(
             () => {
-                // User confirmed: save the note
-                const noteContent = `[گزارش به مدیریت] ${new Date().toLocaleDateString('fa-IR')}\n${message}`;
-                student.addNote(noteContent, { type: 'fromAttendance', sessionNumber: session.sessionNumber });
-                state.saveData();
+                // User confirmed: save the note (if tied to a student)
+                if (student) {
+                    const noteContent = `[گزارش به مدیریت] ${new Date().toLocaleDateString('fa-IR')}\n${message}`;
+                    student.addNote(noteContent, { type: 'fromAttendance', sessionNumber: session?.sessionNumber });
+                    state.saveData();
+                }
                 const contactInfo = selectedContact.name || 'مدیریت';
                 showBottomUpNotification(`✅ گزارش به «${contactInfo}» ارسال و ثبت شد.`);
                 if (typeof onReportSent === 'function') {
@@ -313,20 +345,20 @@ export function showReportModal(student, session, preFilledMessage, onReportSent
         if (navigator.share) {
             navigator.share({
                 text: message,
-                title: 'گزارش وضعیت دانش‌آموز'
+                title: student ? 'گزارش وضعیت دانش‌آموز' : 'گزارش کلاس'
             }).then(() => {
                 // User shared successfully
                 showReportSentConfirmation(
                     () => {
-                        // Save the note
-                        const noteContent = `[گزارش به مدیریت] ${new Date().toLocaleDateString('fa-IR')}\n${message}`;
-                        student.addNote(noteContent, { type: 'fromAttendance', sessionNumber: session.sessionNumber });
-                        state.saveData();
+                        if (student) {
+                            const noteContent = `[گزارش به مدیریت] ${new Date().toLocaleDateString('fa-IR')}\n${message}`;
+                            student.addNote(noteContent, { type: 'fromAttendance', sessionNumber: session?.sessionNumber });
+                            state.saveData();
+                        }
                         if (selectedContact && currentClassroom) {
                             currentClassroom.info.lastReportedAdminId = selectedContact.id;
                             state.saveData();
                         }
-                        const contactInfo = selectedContact?.name || 'مدیریت';
                         showBottomUpNotification(`✅ گزارش ارسال و ثبت شد.`);
                         if (typeof onReportSent === 'function') {
                             onReportSent(message, selectedContact);
@@ -354,9 +386,11 @@ export function showReportModal(student, session, preFilledMessage, onReportSent
                 // Still allow saving the note
                 showReportSentConfirmation(
                     () => {
-                        const noteContent = `[گزارش به مدیریت] ${new Date().toLocaleDateString('fa-IR')}\n${message}`;
-                        student.addNote(noteContent, { type: 'fromAttendance', sessionNumber: session.sessionNumber });
-                        state.saveData();
+                        if (student) {
+                            const noteContent = `[گزارش به مدیریت] ${new Date().toLocaleDateString('fa-IR')}\n${message}`;
+                            student.addNote(noteContent, { type: 'fromAttendance', sessionNumber: session?.sessionNumber });
+                            state.saveData();
+                        }
                         if (selectedContact && currentClassroom) {
                             currentClassroom.info.lastReportedAdminId = selectedContact.id;
                             state.saveData();
