@@ -1,6 +1,6 @@
 {
   "name": "student-picker",
-  "version": "27.2.1",
+  "version": "27.2.2",
   "description": "A modern, client-side tool for teachers to manage classroom activities.",
   "type": "module",
   "scripts": {
